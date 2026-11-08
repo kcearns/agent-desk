@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Desk</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Agent Desk</h1>
+    <div id="stats" aria-live="polite"></div>
+    <nav>
+      <button id="tab-queue" class="tab active" type="button">Queue</button>
+      <button id="tab-history" class="tab" type="button">History</button>
+      <button id="help-btn" type="button" title="Shortcuts (?)">?</button>
+    </nav>
+  </header>
+
+  <main>
+    <ol id="list" aria-label="Items"></ol>
+    <section id="detail" aria-live="polite">
+      <p class="empty">Nothing waiting. The leads are working.</p>
+    </section>
+  </main>
+
+  <dialog id="help">
+    <h2>Shortcuts</h2>
+    <dl>
+      <dt>j / k</dt><dd>next / previous item</dd>
+      <dt>a</dt><dd>approve</dd>
+      <dt>r</dt><dd>reject</dd>
+      <dt>1–6</dt><dd>choose an option (decisions)</dd>
+      <dt>c</dt><dd>write a comment (sent with your next action)</dd>
+      <dt>x</dt><dd>request changes (needs a comment)</dd>
+      <dt>d</dt><dd>dismiss</dd>
+      <dt>Esc</dt><dd>leave the comment box</dd>
+      <dt>Ctrl+Enter</dt><dd>in the comment box: request changes</dd>
+      <dt>h</dt><dd>toggle history</dd>
+    </dl>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+</body>
+</html>
