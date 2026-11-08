@@ -87,6 +87,24 @@ function cookieValue(header: string | undefined, name: string): string | undefin
  * host: interface to bind. Anything other than loopback also accepts this machine's LAN
  * addresses and hostname, and then `token` is required from every non-loopback client.
  */
+/** Stop the manager of every done project that isn't in the middle of a turn. */
+export function stopFinishedManagers(projects: Projects): number[] {
+  const stopped: number[] = [];
+  for (const p of projects.list()) {
+    if (p.status !== "done") continue;
+    const m = managerStatus(p.id);
+    if (m?.state !== "live" || m.status === "working" || m.status === "blocked") continue;
+    try {
+      stopManager(p.id);
+      projects.log(p.id, null, "desk", "Project done: stopped the manager. Restart it from here for follow-ups.");
+      stopped.push(p.id);
+    } catch {
+      // try again on the next sweep
+    }
+  }
+  return stopped;
+}
+
 export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?: string) {
   const publicDir = new URL("../public/", import.meta.url).pathname;
   const projects = new Projects(desk);
@@ -259,6 +277,12 @@ export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?
       return send(res, 500, { error: (e as Error).message });
     }
   });
+
+  // Managers of finished projects exit once they've gone quiet, so idle Opus sessions don't pile up.
+  // "Restart manager" on the board brings one back for follow-ups.
+  const sweep = setInterval(() => stopFinishedManagers(projects), 30_000);
+  sweep.unref();
+  server.on("close", () => clearInterval(sweep));
 
   server.listen(port, host);
   return server;

@@ -14,7 +14,7 @@ process.env.AGENT_DESK_HC = new URL("./fake-hc.mjs", import.meta.url).pathname;
 process.env.FAKE_HC_LOG = join(tmp, "hc.log");
 const { Desk } = await import("../src/db.ts");
 const { Projects } = await import("../src/projects.ts");
-const { startServer } = await import("../src/server.ts");
+const { startServer, stopFinishedManagers } = await import("../src/server.ts");
 
 const desk = new Desk(join(tmp, "desk"));
 const projects = new Projects(desk);
@@ -131,4 +131,18 @@ test("mcp: a manager plans and updates its own project only", async () => {
   } finally {
     await client.close();
   }
+});
+
+test("managers of done projects are stopped once they're not mid-turn", () => {
+  const p = projects.create({ title: "Finished one", brief: "Something already finished." });
+  projects.setStatus(p.id, "done");
+  process.env.FAKE_HC_STATE = "working";
+  try {
+    assert.ok(!stopFinishedManagers(projects).includes(p.id), "left alone while working");
+  } finally {
+    delete process.env.FAKE_HC_STATE;
+  }
+  assert.ok(stopFinishedManagers(projects).includes(p.id));
+  assert.ok(hcCalls().some((c) => c[0] === "kill" && c[1] === `pm-${p.id}`));
+  assert.match(projects.events(p.id)[0].text, /stopped the manager/);
 });
