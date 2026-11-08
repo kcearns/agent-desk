@@ -107,6 +107,27 @@ and two CSS bugs that reviewers had passed.
 
 ## Watching it
 
+The top of a project's page shows two cards about the manager.
+
+- **Manager (live).**
+  - Its status, how long it's been up, and what it's doing right now (hc's status line, with a pulse
+    while it's working).
+  - Its sub-agents: the workers and reviewers running for this project, with their task and status.
+  - Its last 25 actions, newest first, read from its Claude Code transcript. Each is labelled: commands
+    it ran, files it read or edited, board updates, questions to you, things it said, and your messages
+    to it.
+  - The message box, and stop or restart.
+  - The card turns amber when the manager is blocked on a dialog, or silent 45 seconds after starting.
+- **Stats.**
+  - How long the manager has been running (and how long it actually worked, across sessions), and the
+    project's age.
+  - Sub-agents running now, worker runs (finished or discarded), and reviews (accepted or sent back).
+  - The manager's tool calls and Claude tokens, and worker spend.
+  - Questions it asked you, and messages you sent.
+
+Both cards come from `GET /api/projects/<id>/live` (`src/live.ts`). They update in place every
+4 seconds without redrawing the rest of the page.
+
 - The board columns are To do, Working, In review, Done, and Failed/blocked. Each card shows the
   template, attempts (number of worker runs) and cost. Expand a card for its brief, verify steps,
   dependencies and run names.

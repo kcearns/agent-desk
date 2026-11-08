@@ -138,6 +138,7 @@ allows, and colour comes from classes.
 |---|---|---|
 | GET | `/api/items`, `/api/history`, `/api/stats` | the queue, answered items, and header stats |
 | GET | `/api/dashboard?days=7..90` | everything on the dashboard (`src/metrics.ts`) |
+| GET | `/api/projects/<id>/live` | the manager's live view: status, recent actions from its transcript, sub-agents from hc, and stats (`src/live.ts`) |
 | GET | `/api/projects`, `/api/projects/<id>` | the project list (with task counts and manager status), and one project with its tasks, events, items and manager |
 | GET | `/artifacts/<item>/<name>` | an attached file, if recorded on that item |
 | POST | `/api/items/<id>/answer` | `{action, choice?, comment?}` |

@@ -12,8 +12,8 @@ security, operations, mcp or leads.
 
 ## Commands
 
-- `npm test`: `node --test test/` (29 tests: queue, HTTP security, MCP round trips, workers, sandbox
-  arguments, projects, metrics)
+- `npm test`: `node --test test/` (31 tests: queue, HTTP security, MCP round trips, workers, sandbox
+  arguments, projects, metrics, live view)
 - `npm run typecheck`: `tsc --noEmit`. Run both before committing.
 - `npm start`: the server on :4747. In real use it's the systemd user service `agent-desk`; restart
   that with `systemctl --user restart agent-desk` after changing server-side code.
@@ -41,6 +41,8 @@ security, operations, mcp or leads.
 
 - `src/server.ts`: HTTP, the API, static files, LAN token, the manager nudge, and the sweep that stops
   finished managers.
+- `src/live.ts`: a project's live manager view (actions parsed from its Claude Code transcript,
+  sub-agents from `hc ls`, stats).
 - `src/metrics.ts`: the dashboard, computed from pi session logs, Claude Code transcripts, the
   database, and `hc ls`.
 - `public/`: `index.html` (the shell), `style.css` (theme tokens in both modes), and `js/`:

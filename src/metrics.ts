@@ -111,7 +111,7 @@ export function claudeProjectDir(cwd: string, claudeHome = join(homedir(), ".cla
   return join(claudeHome, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
 }
 
-function files(dir: string, ext = ".jsonl"): string[] {
+export function files(dir: string, ext = ".jsonl"): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
     .filter((f) => f.endsWith(ext))

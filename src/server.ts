@@ -5,6 +5,7 @@ import { hostname, networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
 import { Desk, type Answer } from "./db.ts";
 import { managerStatus, messageManager, startManager, stopManager } from "./manager.ts";
+import { projectLive } from "./live.ts";
 import { dashboard } from "./metrics.ts";
 import { projectLead, Projects } from "./projects.ts";
 
@@ -240,6 +241,11 @@ export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?
             manager: ["done", "stopped"].includes(p.status) ? null : managerStatus(p.id),
           })),
         );
+      }
+      const pl = path.match(/^\/api\/projects\/(\d+)\/live$/);
+      if (pl) {
+        const d = projectLive(desk, projects, Number(pl[1]));
+        return d ? send(res, 200, d) : send(res, 404, { error: "no such project" });
       }
       const pd = path.match(/^\/api\/projects\/(\d+)$/);
       if (pd) {

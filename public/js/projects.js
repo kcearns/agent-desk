@@ -1,7 +1,7 @@
 // Projects: the index, the new-project form, and a project's board.
 
 import { segmented } from "./charts.js";
-import { ago, api, chip, el, markdown, money, PROJECT_STATUS, STATUS_TONE } from "./dom.js";
+import { ago, api, chip, compact, el, markdown, money, PROJECT_STATUS, STATUS_TONE } from "./dom.js";
 
 const COLUMNS = [
   ["todo", "To do"],
@@ -148,18 +148,107 @@ export async function renderProject(root, id) {
     );
     return;
   }
-  const key = `p:${JSON.stringify(d)}`;
-  if (key === renderedKey && root.childElementCount) return;
-  renderedKey = key;
-  const scroll = root.scrollTop;
-  root.replaceChildren(projectView(d, root));
-  root.scrollTop = scroll;
+  const live = await api(`/api/projects/${id}/live`).catch(() => null);
+  // The page only redraws when the project changed; the manager's live cards update in place.
+  const key = `p:${JSON.stringify({ ...d, manager: d.manager?.state ?? null })}`;
+  if (key !== renderedKey || !root.childElementCount) {
+    renderedKey = key;
+    const scroll = root.scrollTop;
+    root.replaceChildren(projectView(d, root));
+    root.scrollTop = scroll;
+  }
+  if (live) updateLive(root, d.project, live);
+}
+
+const ACTION_KIND = { command: "Ran", file: "File", board: "Board", queue: "Asked", says: "Said", you: "You", other: "Tool" };
+
+function duration(sec) {
+  if (sec == null) return "–";
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+/** Fill the two manager cards from /live. Touches only their own containers. */
+function updateLive(root, p, live) {
+  // Native replaceChildren() would print null as text; drop empties first.
+  const box = (id) => {
+    const node = root.querySelector(`#${id}`);
+    return node && { replaceChildren: (...kids) => node.replaceChildren(...kids.filter((k) => k != null && k !== false)), node };
+  };
+  if (!box("live-status")) return;
+  const m = live.manager;
+  const isLive = m?.state === "live";
+  const status = !m ? "not running" : !isLive ? "exited" : m.status ?? "starting";
+  const blocked = isLive && m.status === "blocked";
+  const silent = isLive && !m.status && (m.uptimeSeconds ?? 0) > 45;
+
+  box("live-status").replaceChildren(
+    chip(status, STATUS_TONE[status] ?? "muted"),
+    isLive && m.uptimeSeconds != null ? el("span", { class: "meta", text: `up ${duration(m.uptimeSeconds)}` }) : null,
+  );
+  box("live-now").replaceChildren(
+    isLive && m.status === "working" ? el("span", { class: "pulse", "aria-hidden": "true" }) : null,
+    el("span", {
+      text: isLive
+        ? m.message || (m.status === "idle" || m.status === "done" ? "Waiting for its next instruction." : "Working…")
+        : p.status === "done"
+          ? "Finished. Restart the manager for follow-ups."
+          : "Not running.",
+    }),
+  );
+  root.querySelector(".live-card")?.classList.toggle("attention", blocked || silent);
+  box("live-notice").replaceChildren(
+    blocked || silent
+      ? el("p", { class: "notice", text: `${blocked ? "It's waiting on a dialog." : "It hasn't reported in yet; it may be waiting on a dialog such as folder trust."} Answer it in a terminal: hc attach pm-${p.id} (Ctrl+\\ to detach).` })
+      : null,
+  );
+
+  box("live-agents").replaceChildren(
+    ...(live.agents.length
+      ? live.agents.map((a) =>
+          el(
+            "li",
+            {},
+            el("div", { class: "live-main" }, el("span", {}, el("strong", { text: a.kind === "reviewer" ? "Reviewer" : "Worker" }), a.task ? ` · task ${a.task.seq}: ${a.task.title}` : ""), chip(a.status ?? "starting", STATUS_TONE[a.status] ?? "muted")),
+            el("div", { class: "meta" }, el("code", { text: a.name }), a.template ? ` · ${a.template}` : ""),
+          ),
+        )
+      : [el("li", { class: "empty", text: isLive ? "No sub-agents running right now." : "None." })]),
+  );
+
+  const feed = box("live-feed").node;
+  const wasAtTop = feed.scrollTop < 8;
+  box("live-feed").replaceChildren(
+    ...(live.actions.length
+      ? live.actions.map((a) =>
+          el("li", { class: `act act-${a.kind}` }, el("span", { class: "act-kind", text: ACTION_KIND[a.kind] ?? "Tool" }), el("span", { class: "act-text", text: a.kind === "says" ? a.text.replace(/\*\*|`/g, "") : a.text }), el("span", { class: "act-at", text: ago(a.at) })),
+        )
+      : [el("li", { class: "empty", text: "No actions yet." })]),
+  );
+  if (wasAtTop) feed.scrollTop = 0;
+
+  const s = live.stats;
+  const fact = (label, value, sub) => el("div", {}, el("dt", { text: label }), el("dd", { text: value }), sub ? el("div", { class: "meta", text: sub }) : null);
+  box("live-stats").replaceChildren(
+    fact("Manager running", isLive && m.uptimeSeconds != null ? duration(m.uptimeSeconds) : "stopped", `${duration(s.managerSeconds)} at work over ${s.sessions} session${s.sessions === 1 ? "" : "s"}`),
+    fact("Project age", duration(s.projectSeconds), p.status === "done" ? "start to finish" : "since you started it"),
+    fact("Sub-agents now", String(s.workersActive + s.reviewersActive), `${s.workersActive} worker${s.workersActive === 1 ? "" : "s"} · ${s.reviewersActive} reviewer${s.reviewersActive === 1 ? "" : "s"}`),
+    fact("Worker runs", String(s.workerRuns), `${s.runsFinished} finished · ${s.runsDiscarded} discarded`),
+    fact("Reviews", String(s.reviews), s.reviews ? `${s.reviewsAccepted} accepted · ${s.reviews - s.reviewsAccepted} sent back` : "none yet"),
+    fact("Tool calls", compact(s.toolCalls), "by the manager"),
+    fact("Claude tokens", compact(s.claudeTokens), `${compact(s.claudeOutput)} output · Claude plan`),
+    fact("Worker spend", money(s.workerSpend), "OpenRouter"),
+    fact("Questions to you", String(s.questionsAsked), s.questionsWaiting ? `${s.questionsWaiting} waiting` : "none waiting"),
+    fact("Your messages", String(s.yourMessages), "from this page"),
+  );
 }
 
 function projectView({ project: p, tasks, events, items, manager }, root) {
   const live = manager?.state === "live";
-  const blocked = live && manager.status === "blocked";
-  const silent = live && !manager.status && manager.ageSeconds > 45;
   const done = tasks.filter((t) => t.status === "done").length;
   const refresh = () => {
     renderedKey = "";
@@ -178,7 +267,7 @@ function projectView({ project: p, tasks, events, items, manager }, root) {
     ),
   );
 
-  // Manager panel
+  // Manager controls
   const err = el("div", { class: "error" });
   const act = async (path, confirmText) => {
     if (confirmText && !confirm(confirmText)) return;
@@ -190,29 +279,17 @@ function projectView({ project: p, tasks, events, items, manager }, root) {
       err.textContent = x.message;
     }
   };
-  const mgrStatus = !manager ? "not running" : manager.state !== "live" ? "exited" : manager.status ?? "starting";
-  const mgr = el(
-    "section",
-    { class: `card manager${blocked || silent ? " attention" : ""}` },
-    el("h2", { text: "Manager" }),
-    el("div", { class: "row1" }, chip(mgrStatus, STATUS_TONE[mgrStatus] ?? "muted"), el("code", { text: `pm-${p.id}` })),
-    manager?.message ? el("p", { class: "sub", text: manager.message }) : null,
-    blocked || silent
-      ? el("p", { class: "notice", text: `${blocked ? "It's waiting on a dialog." : "It hasn't reported in yet; it may be waiting on a dialog such as folder trust."} Answer it in a terminal: hc attach pm-${p.id} (Ctrl+\\ to detach).` })
-      : null,
-    el(
-      "div",
-      { class: "actions" },
-      !live ? el("button", { type: "button", class: "btn", text: "Restart manager", onclick: () => act("restart") }) : null,
-      p.status !== "stopped" && p.status !== "done" ? el("button", { type: "button", class: "btn danger", text: "Stop project", onclick: () => act("stop", "Stop the manager and its workers?") }) : null,
-    ),
-    err,
+  const controls = el(
+    "div",
+    { class: "actions" },
+    !live ? el("button", { type: "button", class: "btn", text: "Restart manager", onclick: () => act("restart") }) : null,
+    p.status !== "stopped" && p.status !== "done" ? el("button", { type: "button", class: "btn danger", text: "Stop project", onclick: () => act("stop", "Stop the manager and its workers?") }) : null,
   );
 
   // Message composer
   let composer = null;
   if (live) {
-    const msg = el("textarea", { id: "pm-message", placeholder: "Message the manager: change the plan, answer a question, add something…" });
+    const msg = el("textarea", { id: "pm-message", rows: "2", placeholder: "Message the manager: change the plan, answer a question, add something…" });
     const send = el("button", { type: "button", class: "btn primary", text: "Send" });
     const merr = el("div", { class: "error" });
     send.addEventListener("click", async () => {
@@ -233,8 +310,24 @@ function projectView({ project: p, tasks, events, items, manager }, root) {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send.click();
       if (e.key === "Escape") msg.blur();
     });
-    composer = el("section", { class: "card" }, el("h2", { text: "Message the manager" }), msg, el("div", { class: "actions" }, send, el("span", { class: "meta", text: "Ctrl+Enter" })), merr);
+    composer = el("div", { class: "composer" }, msg, el("div", { class: "actions" }, send, el("span", { class: "meta", text: "Ctrl+Enter" })), merr);
   }
+
+  const liveCard = el(
+    "section",
+    { class: "card live-card" },
+    el("div", { class: "card-head" }, el("div", { class: "row1" }, el("h2", { text: "Manager" }), el("code", { class: "meta", text: `pm-${p.id}` })), el("div", { class: "row1", id: "live-status" })),
+    el("p", { class: "live-now", id: "live-now" }),
+    el("div", { id: "live-notice" }),
+    el("div", { class: "live-cols" },
+      el("div", {}, el("h3", { class: "eyebrow", text: "Sub-agents" }), el("ul", { class: "live", id: "live-agents" })),
+      el("div", {}, el("h3", { class: "eyebrow", text: "Recent actions" }), el("ol", { class: "actions-feed", id: "live-feed", "aria-live": "polite" })),
+    ),
+    composer,
+    controls,
+    err,
+  );
+  const statsCard = el("section", { class: "card" }, el("h2", { text: "Stats" }), el("dl", { class: "facts two-col", id: "live-stats" }));
 
   // Facts
   const facts = el(
@@ -326,8 +419,9 @@ function projectView({ project: p, tasks, events, items, manager }, root) {
     "div",
     { class: "page" },
     head,
+    el("div", { class: "manager-row" }, liveCard, statsCard),
     board,
-    el("div", { class: "project-layout" }, el("div", { class: "stack" }, activity, brief), el("div", { class: "stack" }, mgr, composer, queue, facts)),
+    el("div", { class: "project-layout" }, el("div", { class: "stack" }, activity, brief), el("div", { class: "stack" }, queue, facts)),
   );
 }
 
