@@ -1,157 +1,66 @@
 # agent-desk
 
-One prioritized queue for everything your agents need you to decide or review.
+Hand a project to agents, watch it get built, and only get pulled in for decisions and the final review.
 
-Agents (Claude Code sessions, pi workers, anything that speaks MCP) file items through an MCP server.
-You clear them in a local web app, mostly from the keyboard. Every answer goes into an append-only
-decision log, which is the input for learning your preferences later.
+You describe what you want on a web page. A **manager** agent (Claude Code on Opus) plans it into
+tasks and hands each task to a cheap **worker** (pi on DeepSeek or Qwen via OpenRouter). Each worker
+runs in its own sandboxed git worktree. A **reviewer** on a different model checks every result
+before the manager merges it. You follow along on a **project board**, and anything that needs you
+lands in one **queue**: decisions, and the final review with screenshots and a demo video. You clear
+the queue from the keyboard, from any machine on your network.
 
-This is step 1 of a larger setup: lead agents per area, a chief-of-staff agent, cheap pi workers, and
-a preferences file distilled from your decisions. See [Roadmap](#roadmap).
+```
+ you ── New project ──▶ manager (Claude Opus) ── plans tasks ──▶ board
+                            │      ▲
+              hc run        │      │  report.md, review.md, cost
+                            ▼      │
+           workers (pi + DeepSeek/Qwen, sandboxed worktrees)
+                            │
+                  reviewer (different model) ── ACCEPT / CHANGES
+                            │
+           manager merges, verifies, captures screenshots/video
+                            │
+ you ◀── queue: decisions + final review ── approve / changes / reject
+```
 
-## Run it
+What this costs: managers use your Claude plan while they're working, and workers and reviewers bill
+to OpenRouter per token. A small web app came to about $0.15 in worker spend, and a 7-task Astro
+landing page to about $0.90. Nothing runs on a timer, and idle sessions cost nothing. See
+[docs/architecture.md](docs/architecture.md#what-runs-and-what-it-costs).
 
-Requires Node 24+ (uses the built-in `node:sqlite` and TypeScript type stripping).
+## Quick start
+
+Linux only, because of the bubblewrap sandbox. You need Node 24+ (built-in `node:sqlite` and TypeScript
+type stripping), git, `bwrap`, Chromium at `/usr/bin/chromium` (for captures),
+[herdr-core](https://github.com/herdrdev/herdr-core) (`hc`), [pi](https://pi.dev) logged in to
+OpenRouter, and Claude Code.
 
 ```bash
 npm install
-npm start            # http://localhost:4747
+node src/worker.ts install-templates   # worker/reviewer templates → ~/.config/herdr-core/templates
+cd ~/.agent-desk && claude             # once: "Yes, I trust this folder", then /exit
+systemctl --user enable --now agent-desk   # see docs/operations.md for the unit file
 ```
 
-Data lives in `~/.agent-desk/` (`desk.db` plus copied artifacts). Override with `AGENT_DESK_DIR`, and
-the port with `AGENT_DESK_PORT`.
+Then open http://localhost:4747, go to **Projects → + New project**, and describe what you want.
+[docs/operations.md](docs/operations.md) has the full setup, LAN access and troubleshooting.
 
-### From another machine on your network
+## Using it
 
-```bash
-AGENT_DESK_HOST=0.0.0.0 npm start
-```
+**Projects tab.** "+ New project" takes a title, a description, and optionally an existing repo. With
+no repo you get a new folder in `~/repos/desk-projects/`; with one, the work happens on a
+`project/<id>-…` branch of it. The project page shows:
 
-It prints a `http://<lan-ip>:4747/?token=…` URL. Open that once on the other machine. The server swaps
-the token for an HttpOnly cookie and drops it from the URL. Clients on other machines get 401 without the
-token. Requests from this machine don't need it. The token lives in `~/.agent-desk/token`; delete that
-file and restart to rotate it. It's plain HTTP, so only do this on a network you trust (or over Tailscale).
+- The manager's live status, and a warning if it's stuck on a dialog.
+- A message box. Messages are typed straight into the manager's session, so you can change the plan,
+  answer a question, or ask for more.
+- The board: To do, Working, In review, Done, Failed/blocked. Each card shows the template used, the
+  attempts and the cost. Expand a card for its brief and verify steps.
+- This project's items on your queue, and the activity log.
+- Stop, and Restart manager. Managers exit by themselves when a project is done; restart one to ask
+  for follow-ups.
 
-To keep it running, use a systemd user unit:
-
-```ini
-# ~/.config/systemd/user/agent-desk.service
-[Unit]
-Description=Agent Desk
-
-[Service]
-WorkingDirectory=%h/repos/agent-desk
-ExecStart=/usr/bin/env node src/server.ts
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-```
-
-```bash
-systemctl --user enable --now agent-desk
-```
-
-## Connect an agent
-
-Each agent session runs its own copy of the MCP server over stdio. `AGENT_DESK_LEAD` names the lead
-it files as. It's set in config, not passed by the model, so an agent can't file as another lead.
-
-**Claude Code**, in the lead's project (writes `.mcp.json`):
-
-```bash
-claude mcp add agent-desk --scope project -e AGENT_DESK_LEAD=website \
-  -- node /home/kevin/repos/agent-desk/src/mcp.ts
-```
-
-**pi** (`--local` writes `.pi/mcp.json` in the project):
-
-```bash
-pi mcp add -l agent-desk --env AGENT_DESK_LEAD=website \
-  -- node /home/kevin/repos/agent-desk/src/mcp.ts
-```
-
-Then paste [`docs/lead-instructions.md`](docs/lead-instructions.md) into the lead's `CLAUDE.md` or
-`AGENTS.md` so it knows when to use the queue.
-
-### Tools
-
-| Tool | What it does |
-|---|---|
-| `request_review` | File finished work (usually a PR) with screenshots, a video demo and links. |
-| `request_decision` | Ask you to choose between 2–6 options, with a recommendation and confidence. |
-| `share_idea` | Suggest something unasked. Defaults to low priority. |
-| `get_answers` | Collect your answers that this lead hasn't picked up yet (each is returned once). |
-| `list_my_pending` | This lead's unanswered items, to avoid filing duplicates. |
-| `withdraw` | Pull one of this lead's pending items. |
-
-Filing never blocks. Agents keep working and call `get_answers` at the start of each cycle.
-
-## Delegate to workers
-
-Leads hand tasks to worker agents through [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`).
-Each worker runs in its own hc terminal (you can `hc attach <name>` and take over), in a fresh git
-worktree on branch `desk/<name>`.
-
-```bash
-npm run worker install-templates      # copy templates/ into ~/.config/herdr-core/templates
-node src/worker.ts start --repo ~/repos/site --template desk-flash "Fix the RSS feed's missing dates"
-hc wait <name>                        # until it stops working (180 s check-ins)
-node src/worker.ts finish <name>      # commit to desk/<name>; print report, diffstat, cost
-node src/worker.ts discard <name>     # or throw it away
-node src/worker.ts ls
-```
-
-| Template | Worker | Use for |
-|---|---|---|
-| `desk-flash` | pi, DeepSeek V4 Flash | Default. Small, well-specified tasks. About half a cent each. |
-| `desk-pro` | pi, DeepSeek V4 Pro | Tasks Flash got wrong. |
-| `desk-qwen` | pi, Qwen3-Coder-Next | A second opinion from another model family. |
-| `desk-opus` | Claude Code, Opus | Ambiguous or high-stakes work. |
-
-Every worker gets the same rules (`templates/_worker-rules.md`): stay in the worktree, don't commit or
-start agents, verify by running things, and write `../report.md` when done or stuck.
-
-**Isolation.** pi workers run under bubblewrap (`src/sandbox.ts`):
-
-- Writable: only the worktree, its run directory and the worktree's own git index.
-- Home is an empty tmpfs apart from the toolchains (mise, cargo). pi gets a private config dir with
-  copies of `auth.json` and `models.json` and no extensions; the auth copy is deleted on finish.
-- `/run/user/<uid>` is hidden (the hc socket would be a way out, as would ssh-agent).
-- Environment variables are cleared apart from PATH, TERM and locale.
-- The repo's git objects and config are read-only, so a worker can't plant hooks. `finish` commits on the
-  host with hooks and fsmonitor disabled anyway, because the files came from a model.
-- The network is open (the worker needs the model API), so it could still send your code somewhere.
-
-`desk-opus` uses Claude Code's own sandbox (`sandbox.enabled`, `acceptEdits`) instead.
-
-**Claude Code workers and folder trust.** Claude Code asks whether to trust each new worktree folder.
-`start` then reports `firstMessageSent: false` and the worker shows the dialog. Either trust
-`~/.agent-desk/runs` once in Claude Code (if it covers subfolders), or answer the dialog with
-`hc attach <name>`. The lead instructions tell agents never to accept it themselves.
-
-## Run a lead
-
-A lead is a long-lived Claude Code session in an hc terminal, on `/loop`. Its config is in
-`leads/<name>/`:
-
-- `lead.json`: repo, model, loop interval, and the tool allow and deny lists.
-- `charter.md`: its standing jobs and rules. The launcher appends `docs/lead-instructions.md`.
-
-```bash
-node src/lead.ts start website     # hc terminal "lead-website"
-hc attach lead-website             # watch or talk to it (Ctrl+\ detaches)
-node src/lead.ts stop website
-```
-
-The MCP server, the charter and the permissions all go in as launch flags (`--mcp-config`,
-`--append-system-prompt-file`, `--allowedTools`), so nothing is added to the lead's repo. It runs in
-auto permission mode, with pushes to main, force-pushes and deploys denied outright. Its notes persist
-in `~/.agent-desk/leads/<name>/notes.md`.
-
-## Clear the queue
-
-Items sort by priority (1 urgent → 4 later), then age. Answering auto-advances to the next item.
+**Queue tab.** Everything waiting on you, most urgent first. Answers go straight to the manager that asked.
 
 | Key | Action |
 |---|---|
@@ -164,34 +73,36 @@ Items sort by priority (1 urgent → 4 later), then age. Answering auto-advances
 | `h` | toggle history |
 | `?` | help |
 
-The header shows how often agents' recommendations matched what you chose, over your last 100 answers.
-That number is the "fewer corrections per change" metric.
+**Watching or taking over.** Every agent is a terminal in hc: `hc ls`, `hc attach pm-3` for the manager
+(Ctrl+\ detaches), `hc attach t2-build-the-ui-1a2b` for a worker.
 
-## Security
+## Docs
 
-- Listens on `127.0.0.1` by default, and rejects requests whose `Host` isn't this machine (blocks DNS
-  rebinding). With `AGENT_DESK_HOST` set beyond loopback, other machines need the access token.
-- Writes need an `X-Agent-Desk: 1` header and a JSON body. Browsers can't send that cross-origin
-  without a CORS preflight, which the server never approves, so other sites can't answer items.
-- Agent text is rendered with `textContent`. Only `http(s)` links are accepted.
-- Artifacts are copied into the desk under generated names. The server only serves names it recorded
-  for that item, with `sandbox` CSP and `nosniff`.
-- The page has a strict CSP (`script-src 'self'`, no inline script).
+| | |
+|---|---|
+| [Architecture](docs/architecture.md) | Components, processes, data on disk, the database, what runs and what it costs. |
+| [Projects](docs/projects.md) | The project lifecycle: planning, the task loop, review, delivery, messages, follow-ups. |
+| [Workers](docs/workers.md) | `worker.ts`, the templates, the review step, cost tracking. |
+| [Security](docs/security.md) | The web server, the worker sandbox, what agents can and can't do. |
+| [Operations](docs/operations.md) | Setup, systemd, LAN access, configuration, troubleshooting, cleanup. |
+| [MCP tools](docs/mcp.md) | The tools agents use to file items and run projects. |
+| [Leads](docs/leads.md) | Long-running agents that look after one area (optional; none run by default). |
 
-## Develop
-
-```bash
-npm test          # node:test: queue logic, HTTP security checks, MCP round trip, workers (fake hc), sandbox args
-npm run typecheck
-```
+Developing on this repo? Read [CLAUDE.md](CLAUDE.md).
 
 ## Roadmap
 
-1. **Queue + MCP tools + decision log** (done).
-2. **Workers** (done): `src/worker.ts` on top of hc, pi workers sandboxed with bubblewrap, report,
-   diff and cost on finish.
-3. **First lead** (this): `src/lead.ts` and `leads/website/`, for kcearns.tech.
-4. **Demos:** Playwright screenshots and `recordVideo` of preview deploys, attached to reviews.
-5. **Chief of staff + preferences:** nightly distillation of the decision log into `preferences.md`,
-   a predicted answer on every item, and a weekly review of the preference diff.
-6. **Voice:** push-to-talk with local Whisper into the comment box.
+Done:
+
+1. Queue, MCP tools and the decision log.
+2. Workers on hc, sandboxed, with cost tracking.
+3. Leads, plus a website maintenance lead (now stopped).
+4. Screenshots and video on reviews (`src/capture.ts`).
+5. Projects: manager, reviewer, board.
+
+Next:
+
+- A chief of staff that distils the decision log into `preferences.md`, so managers predict your
+  answers. The header already tracks how often agents' recommendations match your choices.
+- Voice: push-to-talk with local Whisper into the comment and message boxes.
+- A network sandbox for workers (they can currently reach the internet).
