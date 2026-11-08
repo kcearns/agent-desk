@@ -1,0 +1,18 @@
+{
+  "repo": "~/repos/kcearns.tech-website",
+  "model": "opus",
+  "interval": "4h",
+  "allowedTools": [
+    "mcp__agent-desk",
+    "Bash(node ~/repos/agent-desk/src/worker.ts *)",
+    "Bash(hc wait *)", "Bash(hc read *)", "Bash(hc send *)", "Bash(hc get *)", "Bash(hc ls)",
+    "Bash(npm run check)", "Bash(npm run build)", "Bash(npm outdated*)", "Bash(npm ci)",
+    "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(git fetch*)",
+    "Bash(git switch*)", "Bash(git pull --ff-only*)", "Bash(git push -u origin desk/*)",
+    "Bash(gh pr create*)", "Bash(gh pr view*)", "Bash(gh pr checks*)", "Bash(gh pr merge*)", "Bash(gh pr list*)"
+  ],
+  "disallowedTools": [
+    "Bash(git push origin main*)", "Bash(git push origin HEAD:main*)", "Bash(git push --force*)",
+    "Bash(npm run deploy*)", "Bash(wrangler deploy*)", "Bash(npx wrangler deploy*)"
+  ]
+}

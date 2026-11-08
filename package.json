@@ -12,7 +12,8 @@
     "mcp": "node src/mcp.ts",
     "test": "node --test test/",
     "typecheck": "tsc --noEmit",
-    "worker": "node src/worker.ts"
+    "worker": "node src/worker.ts",
+    "lead": "node src/lead.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

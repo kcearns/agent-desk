@@ -130,6 +130,25 @@ start agents, verify by running things, and write `../report.md` when done or st
 `~/.agent-desk/runs` once in Claude Code (if it covers subfolders), or answer the dialog with
 `hc attach <name>`. The lead instructions tell agents never to accept it themselves.
 
+## Run a lead
+
+A lead is a long-lived Claude Code session in an hc terminal, on `/loop`. Its config is in
+`leads/<name>/`:
+
+- `lead.json`: repo, model, loop interval, and the tool allow and deny lists.
+- `charter.md`: its standing jobs and rules. The launcher appends `docs/lead-instructions.md`.
+
+```bash
+node src/lead.ts start website     # hc terminal "lead-website"
+hc attach lead-website             # watch or talk to it (Ctrl+\ detaches)
+node src/lead.ts stop website
+```
+
+The MCP server, the charter and the permissions all go in as launch flags (`--mcp-config`,
+`--append-system-prompt-file`, `--allowedTools`), so nothing is added to the lead's repo. It runs in
+auto permission mode, with pushes to main, force-pushes and deploys denied outright. Its notes persist
+in `~/.agent-desk/leads/<name>/notes.md`.
+
 ## Clear the queue
 
 Items sort by priority (1 urgent → 4 later), then age. Answering auto-advances to the next item.
@@ -169,9 +188,9 @@ npm run typecheck
 ## Roadmap
 
 1. **Queue + MCP tools + decision log** (done).
-2. **Workers** (this): `src/worker.ts` on top of hc, pi workers sandboxed with bubblewrap, report,
+2. **Workers** (done): `src/worker.ts` on top of hc, pi workers sandboxed with bubblewrap, report,
    diff and cost on finish.
-3. **First lead:** a Claude Code session for kcearns.tech running `/loop`, using both tools.
+3. **First lead** (this): `src/lead.ts` and `leads/website/`, for kcearns.tech.
 4. **Demos:** Playwright screenshots and `recordVideo` of preview deploys, attached to reviews.
 5. **Chief of staff + preferences:** nightly distillation of the decision log into `preferences.md`,
    a predicted answer on every item, and a weekly review of the preference diff.
