@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { hostname, networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
 import { Desk, type Answer } from "./db.ts";
 
@@ -46,17 +48,77 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 }
 
-export function startServer(desk: Desk, port: number, host = "127.0.0.1") {
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const COOKIE = "agent_desk_token";
+
+/** This machine's IPv4 LAN addresses. */
+export function lanAddresses(): string[] {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter((a) => a && a.family === "IPv4" && !a.internal)
+    .map((a) => a!.address);
+}
+
+/** Read the LAN access token from the desk dir, creating it (mode 0600) on first use. */
+export function loadToken(dir: string): string {
+  const file = join(dir, "token");
+  if (existsSync(file)) return readFileSync(file, "utf8").trim();
+  const token = randomBytes(24).toString("base64url");
+  writeFileSync(file, token + "\n", { mode: 0o600 });
+  return token;
+}
+
+function sameSecret(a: string | undefined, b: string): boolean {
+  if (!a) return false;
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+function cookieValue(header: string | undefined, name: string): string | undefined {
+  for (const part of (header ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+}
+
+/**
+ * host: interface to bind. Anything other than loopback also accepts this machine's LAN
+ * addresses and hostname, and then `token` is required from every non-loopback client.
+ */
+export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?: string) {
   const publicDir = new URL("../public/", import.meta.url).pathname;
-  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const names = ["127.0.0.1", "localhost"];
+  if (!LOOPBACK.has(host)) {
+    if (!token) throw new Error("a token is required when listening beyond localhost");
+    const h = hostname();
+    names.push(h, `${h}.local`, ...lanAddresses());
+    if (host !== "0.0.0.0") names.push(host);
+  }
+  const allowedHosts = new Set(names.map((n) => `${n}:${port}`));
 
   const server = createServer(async (req, res) => {
     try {
-      // Reject DNS-rebinding: only answer requests addressed to localhost.
+      // Reject DNS-rebinding: only answer requests addressed to this machine by a known name.
       if (!allowedHosts.has(req.headers.host ?? "")) return send(res, 421, "wrong host");
 
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
       const path = url.pathname;
+
+      // Clients on other machines need the token: once via ?token=, then an HttpOnly cookie.
+      if (token && !LOOPBACK.has(req.socket.remoteAddress ?? "")) {
+        if (req.method === "GET" && sameSecret(url.searchParams.get("token") ?? undefined, token)) {
+          res.writeHead(303, {
+            ...SECURITY_HEADERS,
+            "Set-Cookie": `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`,
+            Location: path,
+          });
+          return res.end();
+        }
+        if (!sameSecret(cookieValue(req.headers.cookie, COOKIE), token)) {
+          return send(res, 401, "Open the URL with ?token=… printed when the server started (also in ~/.agent-desk/token).");
+        }
+      }
 
       if (req.method === "POST") {
         // A custom header forces a CORS preflight, which we never approve,
@@ -122,7 +184,13 @@ export function startServer(desk: Desk, port: number, host = "127.0.0.1") {
 
 if (import.meta.main) {
   const port = Number(process.env.AGENT_DESK_PORT ?? 4747);
+  const host = process.env.AGENT_DESK_HOST ?? "127.0.0.1";
   const desk = new Desk();
-  startServer(desk, port);
+  const token = LOOPBACK.has(host) ? undefined : loadToken(desk.dir);
+  startServer(desk, port, host, token);
   console.log(`agent-desk: http://localhost:${port}  (data: ${desk.dir})`);
+  if (token) {
+    for (const ip of lanAddresses()) console.log(`  from your network: http://${ip}:${port}/?token=${token}`);
+    console.log("  plain HTTP: only use this on a network you trust.");
+  }
 }

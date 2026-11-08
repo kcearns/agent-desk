@@ -60,3 +60,35 @@ test("artifacts: only recorded names are served", async () => {
   assert.equal((await call("GET", `/artifacts/${i.id}/..%2Fdesk.db`)).status, 404);
   assert.equal((await call("GET", `/artifacts/${i.id}/other.png`)).status, 404);
 });
+
+test("LAN mode: other machines need the token, then the cookie", async () => {
+  const lanPort = port + 1;
+  const ip = (await import("../src/server.ts")).lanAddresses()[0];
+  if (!ip) return; // no network interface in this environment
+  const lan = startServer(desk, lanPort, "0.0.0.0", "s3cret-token");
+  try {
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      new Promise<{ status: number; headers: Record<string, unknown> }>((resolve, reject) => {
+        const r = request({ host: ip, port: lanPort, path, headers: { host: `${ip}:${lanPort}`, ...headers } }, (res) => {
+          res.resume();
+          res.on("end", () => resolve({ status: res.statusCode!, headers: res.headers }));
+        });
+        r.on("error", reject);
+        r.end();
+      });
+    assert.equal((await get("/api/items")).status, 401);
+    assert.equal((await get("/?token=wrong")).status, 401);
+    const login = await get("/?token=s3cret-token");
+    assert.equal(login.status, 303);
+    assert.equal(login.headers.location, "/");
+    const cookie = String((login.headers["set-cookie"] as string[])[0]).split(";")[0];
+    assert.equal((await get("/api/items", { cookie })).status, 200);
+    assert.equal((await get("/api/items", { cookie, host: `evil.example:${lanPort}` })).status, 421);
+  } finally {
+    lan.close();
+  }
+});
+
+test("refuses to listen beyond localhost without a token", () => {
+  assert.throws(() => startServer(desk, port + 2, "0.0.0.0"));
+});

@@ -21,6 +21,17 @@ npm start            # http://localhost:4747
 Data lives in `~/.agent-desk/` (`desk.db` plus copied artifacts). Override with `AGENT_DESK_DIR`, and
 the port with `AGENT_DESK_PORT`.
 
+### From another machine on your network
+
+```bash
+AGENT_DESK_HOST=0.0.0.0 npm start
+```
+
+It prints a `http://<lan-ip>:4747/?token=…` URL. Open that once on the other machine. The server swaps
+the token for an HttpOnly cookie and drops it from the URL. Clients on other machines get 401 without the
+token. Requests from this machine don't need it. The token lives in `~/.agent-desk/token`; delete that
+file and restart to rotate it. It's plain HTTP, so only do this on a network you trust (or over Tailscale).
+
 To keep it running, use a systemd user unit:
 
 ```ini
@@ -96,7 +107,8 @@ That number is the "fewer corrections per change" metric.
 
 ## Security
 
-- Listens on `127.0.0.1` only, and rejects requests whose `Host` isn't localhost (blocks DNS rebinding).
+- Listens on `127.0.0.1` by default, and rejects requests whose `Host` isn't this machine (blocks DNS
+  rebinding). With `AGENT_DESK_HOST` set beyond loopback, other machines need the access token.
 - Writes need an `X-Agent-Desk: 1` header and a JSON body. Browsers can't send that cross-origin
   without a CORS preflight, which the server never approves, so other sites can't answer items.
 - Agent text is rendered with `textContent`. Only `http(s)` links are accepted.
