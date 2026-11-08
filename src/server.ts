@@ -51,7 +51,6 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const COOKIE = "agent_desk_token";
 
 /** This machine's IPv4 LAN addresses. */
 export function lanAddresses(): string[] {
@@ -122,6 +121,8 @@ export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?
     if (host !== "0.0.0.0") names.push(host);
   }
   const allowedHosts = new Set(names.map((n) => `${n}:${port}`));
+  // Cookies aren't scoped by port, so two desks on one host need different cookie names.
+  const COOKIE = `agent_desk_token_${port}`;
 
   const server = createServer(async (req, res) => {
     try {
