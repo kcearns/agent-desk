@@ -20,6 +20,33 @@ in the conversation.
   real options, your recommendation, and an honest confidence.
 - `share_idea`: something worth doing that nobody asked for. Use sparingly.
 
+**Delegating work**
+
+You're a lead: plan, delegate, review. Hand implementation to workers instead of doing it all yourself.
+
+```bash
+node /home/kevin/repos/agent-desk/src/worker.ts start --repo <repo> --template desk-flash "<task>"
+hc wait <name>
+node /home/kevin/repos/agent-desk/src/worker.ts finish <name>
+```
+
+- Write the task as a complete brief: the goal, the files involved, how to verify, and what's out of scope.
+  The worker sees nothing else.
+- Templates:
+  - `desk-flash` (cheap, default)
+  - `desk-pro` or `desk-qwen` (when Flash got it wrong)
+  - `desk-opus` (ambiguous or high-stakes work)
+- Run several workers at once when tasks are independent. Keep working while they run.
+- `hc wait` timing out is a check-in, not a failure. Wait again.
+- If the start output says `firstMessageSent: false`, or a worker's status is `blocked`, run `hc read <name>`.
+  For a trust or permission dialog, ask Kevin with `request_decision`. Never accept it yourself.
+- To follow up, `hc send <name> "<instructions>"` before you finish the run.
+- `finish` returns the worker's report, the diffstat and the cost, and commits the work to `desk/<name>`.
+  Read the actual diff yourself and run the tests. A worker saying something passes isn't evidence.
+- Then push the branch, open a PR and file a `request_review` for Kevin. Mention which template did the
+  work and what it cost. If the work is wrong, `discard` it, or re-delegate with a sharper brief or a
+  stronger template.
+
 **Priority:** 1 = something is broken or urgent, 2 = you are blocked, 3 = normal, 4 = whenever.
 
 **Don't**

@@ -87,6 +87,49 @@ Then paste [`docs/lead-instructions.md`](docs/lead-instructions.md) into the lea
 
 Filing never blocks. Agents keep working and call `get_answers` at the start of each cycle.
 
+## Delegate to workers
+
+Leads hand tasks to worker agents through [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`).
+Each worker runs in its own hc terminal (you can `hc attach <name>` and take over), in a fresh git
+worktree on branch `desk/<name>`.
+
+```bash
+npm run worker install-templates      # copy templates/ into ~/.config/herdr-core/templates
+node src/worker.ts start --repo ~/repos/site --template desk-flash "Fix the RSS feed's missing dates"
+hc wait <name>                        # until it stops working (180 s check-ins)
+node src/worker.ts finish <name>      # commit to desk/<name>; print report, diffstat, cost
+node src/worker.ts discard <name>     # or throw it away
+node src/worker.ts ls
+```
+
+| Template | Worker | Use for |
+|---|---|---|
+| `desk-flash` | pi, DeepSeek V4 Flash | Default. Small, well-specified tasks. About half a cent each. |
+| `desk-pro` | pi, DeepSeek V4 Pro | Tasks Flash got wrong. |
+| `desk-qwen` | pi, Qwen3-Coder-Next | A second opinion from another model family. |
+| `desk-opus` | Claude Code, Opus | Ambiguous or high-stakes work. |
+
+Every worker gets the same rules (`templates/_worker-rules.md`): stay in the worktree, don't commit or
+start agents, verify by running things, and write `../report.md` when done or stuck.
+
+**Isolation.** pi workers run under bubblewrap (`src/sandbox.ts`):
+
+- Writable: only the worktree, its run directory and the worktree's own git index.
+- Home is an empty tmpfs apart from the toolchains (mise, cargo). pi gets a private config dir with
+  copies of `auth.json` and `models.json` and no extensions; the auth copy is deleted on finish.
+- `/run/user/<uid>` is hidden (the hc socket would be a way out, as would ssh-agent).
+- Environment variables are cleared apart from PATH, TERM and locale.
+- The repo's git objects and config are read-only, so a worker can't plant hooks. `finish` commits on the
+  host with hooks and fsmonitor disabled anyway, because the files came from a model.
+- The network is open (the worker needs the model API), so it could still send your code somewhere.
+
+`desk-opus` uses Claude Code's own sandbox (`sandbox.enabled`, `acceptEdits`) instead.
+
+**Claude Code workers and folder trust.** Claude Code asks whether to trust each new worktree folder.
+`start` then reports `firstMessageSent: false` and the worker shows the dialog. Either trust
+`~/.agent-desk/runs` once in Claude Code (if it covers subfolders), or answer the dialog with
+`hc attach <name>`. The lead instructions tell agents never to accept it themselves.
+
 ## Clear the queue
 
 Items sort by priority (1 urgent → 4 later), then age. Answering auto-advances to the next item.
@@ -119,15 +162,15 @@ That number is the "fewer corrections per change" metric.
 ## Develop
 
 ```bash
-npm test          # node:test: queue logic, HTTP security checks, a real MCP stdio round trip
+npm test          # node:test: queue logic, HTTP security checks, MCP round trip, workers (fake hc), sandbox args
 npm run typecheck
 ```
 
 ## Roadmap
 
-1. **Queue + MCP tools + decision log** (this).
-2. **`delegate` MCP tool:** run a pi worker on a cheap model in its own git worktree and container,
-   return the diff, test results and cost.
+1. **Queue + MCP tools + decision log** (done).
+2. **Workers** (this): `src/worker.ts` on top of hc, pi workers sandboxed with bubblewrap, report,
+   diff and cost on finish.
 3. **First lead:** a Claude Code session for kcearns.tech running `/loop`, using both tools.
 4. **Demos:** Playwright screenshots and `recordVideo` of preview deploys, attached to reviews.
 5. **Chief of staff + preferences:** nightly distillation of the decision log into `preferences.md`,

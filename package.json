@@ -11,7 +11,8 @@
     "start": "node src/server.ts",
     "mcp": "node src/mcp.ts",
     "test": "node --test test/",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "worker": "node src/worker.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
