@@ -49,7 +49,8 @@ Then open http://localhost:4747, go to **Projects → + New project**, and descr
 
 The page has a sidebar with **Dashboard**, **Projects**, **Queue** and **History**. It follows your system
 light or dark setting, or you can pick one with the theme button. Every page has its own URL
-(`#/projects/3`, `#/queue/12`), so links and the back button work. On a phone the sidebar folds into
+(`#/projects/3`, `#/queue/12`), so links and the back button work. Collapse the sidebar to an icon rail
+with the button at its foot or `[`; the browser remembers your choice. On a phone the sidebar folds into
 a menu.
 
 **Dashboard** (the default page). Range: 7, 30 or 90 days.
@@ -95,6 +96,7 @@ no repo you get a new folder in `~/repos/desk-projects/`; with one, the work hap
 | `x` or Ctrl+Enter in the comment box | request changes (needs a comment) |
 | `d` | dismiss |
 | `g` then `d` / `p` / `q` / `h` | go to Dashboard / Projects / Queue / History |
+| `[` | collapse / expand the sidebar |
 | `?` | help |
 
 Agent-written summaries and briefs are rendered as markdown: paragraphs, lists, bold, `code` and links.

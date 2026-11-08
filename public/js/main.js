@@ -65,7 +65,8 @@ const THEMES = ["system", "light", "dark"];
 function applyTheme(t) {
   if (t === "system") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.dataset.theme = t;
-  $("#theme").textContent = { system: "Theme: system", light: "Theme: light", dark: "Theme: dark" }[t];
+  $("#theme .lbl").textContent = `Theme: ${t}`;
+  $("#theme").title = `Theme: ${t}`;
 }
 let theme = "system";
 try {
@@ -79,6 +80,24 @@ $("#theme").addEventListener("click", () => {
   } catch {}
   applyTheme(theme);
 });
+
+// ---------- Collapsible sidebar (desktop): icons only, remembered per browser.
+function setCollapsed(on) {
+  document.body.classList.toggle("collapsed", on);
+  const b = $("#collapse");
+  b.setAttribute("aria-expanded", String(!on));
+  b.title = on ? "Expand sidebar ([)" : "Collapse sidebar ([)";
+  b.querySelector(".lbl").firstChild.textContent = on ? "Expand " : "Collapse ";
+  try {
+    localStorage.setItem("desk.collapsed", on ? "1" : "0");
+  } catch {}
+}
+let collapsed = false;
+try {
+  collapsed = localStorage.getItem("desk.collapsed") === "1";
+} catch {}
+setCollapsed(collapsed);
+$("#collapse").addEventListener("click", () => setCollapsed(!document.body.classList.contains("collapsed")));
 
 // ---------- Mobile nav
 function closeNav() {
@@ -103,6 +122,11 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "?") {
     e.preventDefault();
     $("#help").showModal();
+    return;
+  }
+  if (e.key === "[") {
+    e.preventDefault();
+    setCollapsed(!document.body.classList.contains("collapsed"));
     return;
   }
   if (e.key === "g") {
