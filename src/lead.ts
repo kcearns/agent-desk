@@ -48,6 +48,7 @@ export function leadArgv(name: string) {
   );
 
   const argv = [
+    join(root, "bin", "clean-env"),
     "claude",
     "--model", cfg.model,
     "--name", `lead-${name}`,

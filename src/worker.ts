@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { Desk } from "./db.ts";
+import { Projects } from "./projects.ts";
 
 /**
  * Delegate tasks to worker agents running in hc terminals, each in its own git worktree.
@@ -9,6 +11,9 @@ import { join } from "node:path";
  *   node src/worker.ts start --repo ~/repos/site --template desk-flash "Fix the broken link in …"
  *   hc wait <name>                      # until the worker stops working
  *   node src/worker.ts finish <name>    # commit its work to desk/<name>, report, diff, cost
+ *   node src/worker.ts review <name>    # a different model reviews the work in place
+ *   hc wait <name>-rv
+ *   node src/worker.ts verdict <name>   # ACCEPT or CHANGES, with the review
  *   node src/worker.ts discard <name>   # throw it away
  *   node src/worker.ts ls
  *   node src/worker.ts install-templates
@@ -40,6 +45,9 @@ export interface Run {
   commit?: string | null;
   diffstat?: string;
   cost?: Cost;
+  project?: number;
+  taskSeq?: number;
+  reviews?: number;
 }
 
 export interface Cost {
@@ -50,7 +58,8 @@ export interface Cost {
   models: string[];
 }
 
-const NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+// 28 so the reviewer's terminal, <name>-rv, still fits hc's 32-character limit.
+const NAME = /^[a-z][a-z0-9_-]{0,27}$/;
 const HC = process.env.AGENT_DESK_HC ?? "hc";
 
 function sh(cmd: string, args: string[], cwd?: string): string {
@@ -88,9 +97,9 @@ function saveRun(run: Run) {
   writeFileSync(runFile(run.name), JSON.stringify(run, null, 2) + "\n");
 }
 
-export function slugFor(task: string): string {
+export function slugFor(task: string, maxBase = 22): string {
   const words = task.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 4).join("-");
-  const base = (/^[a-z]/.test(words) ? words : `task-${words}`).slice(0, 26).replace(/-+$/, "");
+  const base = (/^[a-z]/.test(words) ? words : `task-${words}`).slice(0, maxBase).replace(/-+$/, "");
   return `${base}-${Math.random().toString(16).slice(2, 6)}`;
 }
 
@@ -120,8 +129,29 @@ export function piCost(dir: string): Cost | undefined {
   return files.length ? cost : undefined;
 }
 
-export function start(opts: { repo: string; task: string; template: string; base?: string; name?: string }): Run & { worktree: string; firstMessageSent: boolean } {
-  const name = opts.name ?? slugFor(opts.task);
+/** Board bookkeeping for runs that belong to a project task. Never fails the run itself. */
+function onBoard(run: Run, fn: (p: Projects) => void) {
+  if (!run.project || !run.taskSeq) return;
+  try {
+    fn(new Projects(new Desk(deskDir())));
+  } catch (e) {
+    console.error(`agent-desk: board update failed: ${(e as Error).message}`);
+  }
+}
+
+export function start(opts: {
+  repo: string;
+  task: string;
+  template: string;
+  base?: string;
+  name?: string;
+  project?: number;
+  taskSeq?: number;
+}): Run & { worktree: string; firstMessageSent: boolean } {
+  // Board tasks are named after their title: t3-build-the-ui-1a2b. Others after the task text.
+  let boardTitle: string | undefined;
+  if (opts.project && opts.taskSeq) boardTitle = new Projects(new Desk(deskDir())).task(opts.project, opts.taskSeq).title;
+  const name = opts.name ?? (boardTitle ? `t${opts.taskSeq}-${slugFor(boardTitle, 22 - String(opts.taskSeq).length - 2)}` : slugFor(opts.task));
   if (!NAME.test(name)) throw new Error(`name must match ${NAME}`);
   if (existsSync(runDir(name))) throw new Error(`a run named ${name} already exists`);
   const templates: string[] = (hc("templates").templates ?? []).map((t: any) => t.name ?? t);
@@ -136,7 +166,6 @@ export function start(opts: { repo: string; task: string; template: string; base
   mkdirSync(join(dir, "sessions"), { recursive: true });
   git(repo, "worktree", "add", "-b", branch, worktree, base);
 
-  const launched = hc("run", "--bg", "--name", name, "--cwd", worktree, "--label", `desk-run=${name}`, opts.template, opts.task);
   const run: Run = {
     name,
     repo,
@@ -144,11 +173,20 @@ export function start(opts: { repo: string; task: string; template: string; base
     base,
     template: opts.template,
     task: opts.task,
-    terminal: launched.address,
+    terminal: "",
     status: "running",
     startedAt: new Date().toISOString(),
+    ...(opts.project && opts.taskSeq ? { project: opts.project, taskSeq: opts.taskSeq } : {}),
   };
+  // Write run.json before launching: the sandbox checks for it.
   saveRun(run);
+  const launched = hc("run", "--bg", "--name", name, "--cwd", worktree, "--label", `desk-run=${name}`, opts.template, opts.task);
+  run.terminal = launched.address;
+  saveRun(run);
+  onBoard(run, (p) => {
+    p.updateTask(run.project!, run.taskSeq!, { status: "running", run: name, template: opts.template });
+    p.log(run.project!, run.taskSeq!, "worker", `${name} (${opts.template}) started`);
+  });
   const sent = launched.first_message?.sent !== false;
   return {
     ...run,
@@ -203,6 +241,10 @@ export function finish(name: string, opts: { force?: boolean; keepWorktree?: boo
 
   Object.assign(run, { status: "finished", finishedAt: new Date().toISOString(), commit, diffstat, cost });
   saveRun(run);
+  onBoard(run, (p) => {
+    if (cost) p.addCost(run.project!, run.taskSeq!, cost.usd);
+    p.log(run.project!, run.taskSeq!, "worker", `${name} finished: ${commit ? `committed to ${run.branch}` : "no changes"}${cost ? `, $${cost.usd}` : ""}`);
+  });
   return { ...run, report, worktree: opts.keepWorktree ? worktree : null, diff: `git -C ${run.repo} diff ${run.base}..${run.branch}` };
 }
 
@@ -217,9 +259,68 @@ export function discard(name: string) {
   } catch {
     // already gone
   }
-  Object.assign(run, { status: "discarded", finishedAt: new Date().toISOString() });
+  const cost = piCost(join(runDir(name), "sessions"));
+  Object.assign(run, { status: "discarded", finishedAt: new Date().toISOString(), cost });
   saveRun(run);
+  onBoard(run, (p) => {
+    if (cost) p.addCost(run.project!, run.taskSeq!, cost.usd);
+    p.log(run.project!, run.taskSeq!, "worker", `${name} discarded`);
+  });
   return run;
+}
+
+/** A reviewer from a different model family than the worker. */
+export function reviewerFor(template: string): string {
+  return template === "desk-qwen" ? "desk-review-ds" : "desk-review";
+}
+
+/** Start a reviewer in the worker's worktree. It writes ../review.md. */
+export function review(name: string, opts: { template?: string } = {}) {
+  const run = loadRun(name);
+  if (run.status !== "running") throw new Error(`${name} is ${run.status}`);
+  const dir = runDir(name);
+  if (!existsSync(join(dir, "wt"))) throw new Error(`${name} has no worktree`);
+  const t = hcGet(name);
+  if (t?.address === run.terminal && t.status?.state === "working") throw new Error(`${name} is still working. hc wait ${name} first`);
+  const reviewer = `${name}-rv`;
+  const old = hcGet(reviewer);
+  if (old) {
+    if (old.state === "live") hc("kill", reviewer);
+    hc("rm", reviewer);
+  }
+  rmSync(join(dir, "review.md"), { force: true });
+  const template = opts.template ?? reviewerFor(run.template);
+  const brief = [
+    `The task the worker was given:\n\n${run.task}`,
+    `The worker's report is in ../report.md. Its changes are uncommitted in this directory (git status, git diff).`,
+  ].join("\n\n");
+  const launched = hc("run", "--bg", "--name", reviewer, "--cwd", join(dir, "wt"), "--label", `desk-review=${name}`, template, brief);
+  run.reviews = (run.reviews ?? 0) + 1;
+  saveRun(run);
+  onBoard(run, (p) => {
+    p.updateTask(run.project!, run.taskSeq!, { status: "review" });
+    p.log(run.project!, run.taskSeq!, "reviewer", `review ${run.reviews} of ${name} started (${template})`);
+  });
+  return { reviewer, template, round: run.reviews, firstMessageSent: launched.first_message?.sent !== false };
+}
+
+/** Read the reviewer's verdict and close its terminal. */
+export function verdict(name: string) {
+  const run = loadRun(name);
+  const file = join(runDir(name), "review.md");
+  const reviewer = `${name}-rv`;
+  const t = hcGet(reviewer);
+  if (t?.status?.state === "working") throw new Error(`the reviewer is still working. hc wait ${reviewer}`);
+  if (!existsSync(file)) throw new Error(`no review yet: hc read ${reviewer} to see why`);
+  const text = readFileSync(file, "utf8");
+  const m = text.match(/VERDICT:\s*(ACCEPT|CHANGES)/i);
+  const result = m ? (m[1].toUpperCase() as "ACCEPT" | "CHANGES") : "UNCLEAR";
+  if (t) {
+    if (t.state === "live") hc("kill", reviewer);
+    hc("rm", reviewer);
+  }
+  onBoard(run, (p) => p.log(run.project!, run.taskSeq!, "reviewer", `review ${run.reviews ?? 1} of ${name}: ${result}`));
+  return { name, verdict: result, round: run.reviews ?? 1, review: text };
 }
 
 export function list() {
@@ -252,9 +353,10 @@ export function installTemplates(): string[] {
   const dest = join(config, "herdr-core", "templates");
   mkdirSync(dest, { recursive: true });
   const body = readFileSync(join(src, "_worker-rules.md"), "utf8").trim();
+  const reviewBody = readFileSync(join(src, "_review-rules.md"), "utf8").trim();
   const written: string[] = [];
   for (const f of readdirSync(src).filter((f) => f.endsWith(".md") && !f.startsWith("_"))) {
-    const text = readFileSync(join(src, f), "utf8").replaceAll("{{AGENT_DESK}}", root).replace("{{WORKER_RULES}}", body);
+    const text = readFileSync(join(src, f), "utf8").replaceAll("{{AGENT_DESK}}", root).replace("{{WORKER_RULES}}", body).replace("{{REVIEW_RULES}}", reviewBody);
     writeFileSync(join(dest, f), text);
     written.push(join(dest, f));
   }
@@ -285,12 +387,22 @@ if (import.meta.main) {
     if (cmd === "start") {
       const task = rest.join(" ").trim();
       if (!task) throw new Error('usage: start [--repo DIR] [--template desk-flash] [--base REF] [--name NAME] "task"');
-      out = start({ repo: str("repo") ?? process.cwd(), task, template: str("template") ?? "desk-flash", base: str("base"), name: str("name") });
+      out = start({
+        repo: str("repo") ?? process.cwd(),
+        task,
+        template: str("template") ?? "desk-flash",
+        base: str("base"),
+        name: str("name"),
+        project: str("project") ? Number(str("project")) : undefined,
+        taskSeq: str("task") ? Number(str("task")) : undefined,
+      });
     } else if (cmd === "finish") out = finish(rest[0], { force: !!flags.force, keepWorktree: !!flags["keep-worktree"] });
     else if (cmd === "discard") out = discard(rest[0]);
+    else if (cmd === "review") out = review(rest[0], { template: str("template") });
+    else if (cmd === "verdict") out = verdict(rest[0]);
     else if (cmd === "ls") out = list();
     else if (cmd === "install-templates") out = installTemplates();
-    else throw new Error("commands: start, finish, discard, ls, install-templates");
+    else throw new Error("commands: start, finish, review, verdict, discard, ls, install-templates");
     console.log(JSON.stringify(out, null, 2));
   } catch (e) {
     const err = e as Error & { stderr?: string };

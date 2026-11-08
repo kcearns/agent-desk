@@ -7,5 +7,6 @@ const out = {
   templates: { templates: [{ name: "desk-flash" }] },
   run: { address: "t1", first_message: { sent: true } },
   get: { address: "t1", state: "live", status: { app: "pi", state: process.env.FAKE_HC_STATE ?? "done" } },
+  send: { sent: true },
 }[args[0]] ?? {};
 console.log(JSON.stringify(out));

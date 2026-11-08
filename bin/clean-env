@@ -1,0 +1,7 @@
+#!/bin/sh
+# Start an agent without the environment of whatever session started the hc core: another Claude Code
+# session's markers and messaging socket, or a herdr pane's IDs, would otherwise leak into it.
+for v in $(env | sed -n 's/^\(CLAUDECODE\|CLAUDE_CODE_[A-Za-z0-9_]*\|CLAUDE_EFFORT\|CLAUDE_PID\|HERDR_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  unset "$v"
+done
+exec "$@"

@@ -13,16 +13,25 @@
     <div id="stats" aria-live="polite"></div>
     <nav>
       <button id="tab-queue" class="tab active" type="button">Queue</button>
+      <button id="tab-projects" class="tab" type="button">Projects</button>
       <button id="tab-history" class="tab" type="button">History</button>
       <button id="help-btn" type="button" title="Shortcuts (?)">?</button>
     </nav>
   </header>
 
-  <main>
+  <main id="queue-main">
     <ol id="list" aria-label="Items"></ol>
     <section id="detail" aria-live="polite">
       <p class="empty">Nothing waiting. The leads are working.</p>
     </section>
+  </main>
+
+  <main id="projects-main" hidden>
+    <div class="plist-wrap">
+      <button id="new-project" class="primary" type="button">+ New project</button>
+      <ol id="plist" aria-label="Projects"></ol>
+    </div>
+    <section id="pdetail"></section>
   </main>
 
   <dialog id="help">

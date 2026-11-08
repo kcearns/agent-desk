@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { Desk, type Item } from "./db.ts";
+import { PROJECT_STATUSES, Projects, TASK_STATUSES } from "./projects.ts";
 
 /**
  * One instance per agent session, launched over stdio by Claude Code or pi.
@@ -167,5 +168,104 @@ server.registerTool(
     }
   },
 );
+
+/**
+ * Project tools, only for a project's manager (AGENT_DESK_PROJECT set in its config, like the lead name).
+ */
+const projectId = Number(process.env.AGENT_DESK_PROJECT ?? 0);
+if (projectId) {
+  const projects = new Projects(desk);
+  if (!projects.get(projectId)) {
+    console.error(`agent-desk mcp: no project ${projectId}`);
+    process.exit(1);
+  }
+  const guard = async (fn: () => unknown) => {
+    try {
+      return ok(fn());
+    } catch (e) {
+      return fail(e);
+    }
+  };
+
+  server.registerTool(
+    "get_project",
+    {
+      title: "Get the project",
+      description: "The project brief, its working directory, the plan with each task's status, and the recent activity log.",
+      inputSchema: {},
+    },
+    async () =>
+      guard(() => ({ project: projects.get(projectId), tasks: projects.tasks(projectId), recent: projects.events(projectId, 30) })),
+  );
+
+  server.registerTool(
+    "add_tasks",
+    {
+      title: "Add tasks to the plan",
+      description:
+        "Append tasks to the project plan (the board). Tasks are numbered in order; dependsOn refers to earlier task numbers.",
+      inputSchema: {
+        tasks: z
+          .array(
+            z.object({
+              title: z.string().min(3).max(120),
+              brief: z.string().min(20).max(12000).describe("Complete instructions for a worker who sees only this and the repo."),
+              verify: z.string().min(5).max(2000).describe("Exact commands or checks that prove it works."),
+              dependsOn: z.array(z.number().int().min(1)).max(20).optional(),
+              template: z.enum(["desk-flash", "desk-pro", "desk-qwen", "desk-opus"]).optional(),
+            }),
+          )
+          .min(1)
+          .max(30),
+      },
+    },
+    async ({ tasks }) => guard(() => projects.addTasks(projectId, tasks).map((t) => ({ task: t.seq, title: t.title }))),
+  );
+
+  server.registerTool(
+    "update_task",
+    {
+      title: "Update a task",
+      description:
+        "Set a task's status on the board (worker.ts already sets running and review). Use done after merging and verifying, failed or blocked with a note saying why.",
+      inputSchema: {
+        task: z.number().int().min(1),
+        status: z.enum(TASK_STATUSES).optional(),
+        note: z.string().max(2000).optional(),
+      },
+    },
+    async ({ task, status, note }) =>
+      guard(() => {
+        const t = projects.updateTask(projectId, task, { status, note });
+        if (status) projects.log(projectId, task, "manager", `task ${task} → ${status}${note ? `: ${note}` : ""}`);
+        return { task: t.seq, status: t.status };
+      }),
+  );
+
+  server.registerTool(
+    "log",
+    {
+      title: "Log to the board",
+      description: "Add a line to the project's activity log: decisions, assumptions, re-plans, surprises. Not routine steps.",
+      inputSchema: { text: z.string().min(3).max(4000), task: z.number().int().min(1).optional() },
+    },
+    async ({ text, task }) => guard(() => (projects.log(projectId, task ?? null, "manager", text), { logged: true })),
+  );
+
+  server.registerTool(
+    "set_project_status",
+    {
+      title: "Set the project status",
+      description: "planning → running → needs_you (final review filed) → done. stopped is for Kevin.",
+      inputSchema: { status: z.enum(PROJECT_STATUSES.filter((s) => s !== "stopped") as ["planning", "running", "needs_you", "done"]) },
+    },
+    async ({ status }) =>
+      guard(() => {
+        projects.setStatus(projectId, status);
+        projects.log(projectId, null, "manager", `project → ${status}`);
+        return { status };
+      }),
+  );
+}
 
 await server.connect(new StdioServerTransport());

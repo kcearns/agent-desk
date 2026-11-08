@@ -1,8 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
-import { runsDir } from "./worker.ts";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 /**
  * Run an agent in a bubblewrap sandbox where the only writable places are its run directory
@@ -53,11 +52,11 @@ export function sandboxArgs(
   extraEnv: Record<string, string> = {},
 ): string[] {
   const work = realpathSync(cwd);
-  const runs = realpathSync(runsDir());
   const runDir = dirname(work);
-  // Only sandbox worktrees we made: <runs>/<name>/wt
-  if (dirname(runDir) !== runs || !work.endsWith("/wt")) {
-    throw new Error(`refusing to sandbox ${work}: run it from a worktree under ${runs}/<name>/wt`);
+  // Only sandbox worktrees worker.ts made: <desk>/runs/<name>/wt, next to its run.json. Checked from the
+  // path rather than AGENT_DESK_DIR, because hc starts templates with its own environment.
+  if (basename(dirname(runDir)) !== "runs" || basename(work) !== "wt" || !existsSync(join(runDir, "run.json"))) {
+    throw new Error(`refusing to sandbox ${work}: run it from a worktree worker.ts created (<desk>/runs/<name>/wt)`);
   }
   const abs = (p: string) => (isAbsolute(p) ? p : resolve(work, p));
   const gitDir = realpathSync(abs(git(work, "rev-parse", "--git-dir")));

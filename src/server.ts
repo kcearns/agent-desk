@@ -4,6 +4,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { hostname, networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
 import { Desk, type Answer } from "./db.ts";
+import { managerStatus, messageManager, startManager, stopManager } from "./manager.ts";
+import { projectLead, Projects } from "./projects.ts";
 
 const MIME: Record<string, string> = {
   ".png": "image/png",
@@ -88,6 +90,30 @@ function cookieValue(header: string | undefined, name: string): string | undefin
  */
 export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?: string) {
   const publicDir = new URL("../public/", import.meta.url).pathname;
+  const projects = new Projects(desk);
+
+  /** Tell a project's manager about an answer right away, instead of on its next look at the queue. */
+  function nudgeManager(itemId: number) {
+    const item = desk.get(itemId);
+    const m = item?.lead.match(/^project-(\d+)$/);
+    if (!item || !m) return;
+    try {
+      const a = item.answer!;
+      messageManager(Number(m[1]), `I answered queue item #${item.id} ("${item.title}"): ${a.action}${a.choice ? ` → ${a.choice}` : ""}. Call get_answers.`);
+    } catch {
+      // Manager not running or busy with a dialog: it picks the answer up with get_answers later.
+    }
+  }
+
+  function projectDetail(id: number) {
+    const project = projects.get(id);
+    if (!project) return null;
+    const lead = projectLead(id);
+    const items = desk.db
+      .prepare("SELECT id, kind, title, status, answer_action AS action FROM items WHERE lead = ? ORDER BY id DESC LIMIT 50")
+      .all(lead);
+    return { project, tasks: projects.tasks(id), events: projects.events(id, 150), items, manager: managerStatus(id) };
+  }
   const names = ["127.0.0.1", "localhost"];
   if (!LOOPBACK.has(host)) {
     if (!token) throw new Error("a token is required when listening beyond localhost");
@@ -125,13 +151,52 @@ export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?
         // so other sites open in your browser cannot answer items.
         if (req.headers["x-agent-desk"] !== "1") return send(res, 403, "missing X-Agent-Desk header");
         if (!req.headers["content-type"]?.startsWith("application/json")) return send(res, 415, "json only");
-        const m = path.match(/^\/api\/items\/(\d+)\/answer$/);
-        if (!m) return send(res, 404, "not found");
-        const body = (await readJson(req)) as Answer;
+        const body = (await readJson(req)) as Record<string, unknown>;
+        const str = (k: string) => (typeof body[k] === "string" ? (body[k] as string) : "");
         try {
-          return send(res, 200, desk.answer(Number(m[1]), body));
+          const m = path.match(/^\/api\/items\/(\d+)\/answer$/);
+          if (m) {
+            const item = desk.answer(Number(m[1]), body as unknown as Answer);
+            nudgeManager(item.id);
+            return send(res, 200, item);
+          }
+          if (path === "/api/projects") {
+            const p = projects.create({ title: str("title"), brief: str("brief"), repo: str("repo") || undefined });
+            try {
+              startManager(desk, p);
+              projects.log(p.id, null, "desk", "Manager started");
+            } catch (e) {
+              projects.log(p.id, null, "desk", `Manager failed to start: ${(e as Error).message}`);
+            }
+            return send(res, 200, projectDetail(p.id));
+          }
+          const pm = path.match(/^\/api\/projects\/(\d+)\/(message|stop|restart)$/);
+          if (pm) {
+            const id = Number(pm[1]);
+            const p = projects.get(id);
+            if (!p) return send(res, 404, { error: "no such project" });
+            if (pm[2] === "message") {
+              const text = str("text").trim();
+              if (!text || text.length > 4000) return send(res, 400, { error: "write a message (up to 4000 characters)" });
+              messageManager(id, text);
+              projects.log(id, null, "you", text);
+            } else if (pm[2] === "stop") {
+              stopManager(id);
+              projects.setStatus(id, "stopped");
+              projects.log(id, null, "you", "Stopped the project");
+            } else {
+              if (managerStatus(id)?.state === "live") return send(res, 409, { error: "the manager is already running" });
+              stopManager(id);
+              startManager(desk, p, true);
+              if (p.status === "stopped") projects.setStatus(id, "running");
+              projects.log(id, null, "you", "Restarted the manager");
+            }
+            return send(res, 200, projectDetail(id));
+          }
+          return send(res, 404, "not found");
         } catch (e) {
-          return send(res, 400, { error: (e as Error).message });
+          const err = e as Error & { stderr?: string };
+          return send(res, 400, { error: (err.stderr?.toString() || err.message).trim() });
         }
       }
 
@@ -141,6 +206,22 @@ export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?
       if (path === "/api/items") return send(res, 200, desk.pending());
       if (path === "/api/history") return send(res, 200, desk.recent());
       if (path === "/api/stats") return send(res, 200, desk.stats());
+      if (path === "/api/projects") {
+        return send(
+          res,
+          200,
+          projects.list().map((p) => ({
+            ...p,
+            tasks: projects.tasks(p.id).reduce<Record<string, number>>((acc, t) => ((acc[t.status] = (acc[t.status] ?? 0) + 1), acc), {}),
+            manager: ["done", "stopped"].includes(p.status) ? null : managerStatus(p.id),
+          })),
+        );
+      }
+      const pd = path.match(/^\/api\/projects\/(\d+)$/);
+      if (pd) {
+        const d = projectDetail(Number(pd[1]));
+        return d ? send(res, 200, d) : send(res, 404, { error: "no such project" });
+      }
 
       const art = path.match(/^\/artifacts\/(\d+)\/([A-Za-z0-9_.-]+)$/);
       if (art) {
