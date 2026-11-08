@@ -12,8 +12,8 @@ security, operations, mcp or leads.
 
 ## Commands
 
-- `npm test`: `node --test test/` (25 tests: queue, HTTP security, MCP round trips, workers, sandbox
-  arguments, projects)
+- `npm test`: `node --test test/` (29 tests: queue, HTTP security, MCP round trips, workers, sandbox
+  arguments, projects, metrics)
 - `npm run typecheck`: `tsc --noEmit`. Run both before committing.
 - `npm start`: the server on :4747. In real use it's the systemd user service `agent-desk`; restart
   that with `systemctl --user restart agent-desk` after changing server-side code.
@@ -31,7 +31,9 @@ security, operations, mcp or leads.
   open the same `desk.db`. Schema is `CREATE TABLE IF NOT EXISTS` in `db.ts` and `projects.ts`. There
   are no migrations yet, so adding a column to an existing table needs an `ALTER TABLE` guard.
 - **Dependencies:** `@modelcontextprotocol/sdk`, `zod`, and `playwright-core` (capture only, using the
-  system Chromium). Keep it that way. No frameworks in `public/`; it's plain JS modules.
+  system Chromium). Keep it that way.
+- **The UI** is plain ES modules in `public/js/`, with no framework and no build step. New modules
+  need lowercase names (the server only serves `/js/[a-z][a-z0-9-]*.js`).
 - **CLIs** (`worker.ts`, `lead.ts`, `capture.ts`) print JSON on stdout and `{"error": …}` on stderr with
   exit code 1. Agents parse these.
 
@@ -39,6 +41,13 @@ security, operations, mcp or leads.
 
 - `src/server.ts`: HTTP, the API, static files, LAN token, the manager nudge, and the sweep that stops
   finished managers.
+- `src/metrics.ts`: the dashboard, computed from pi session logs, Claude Code transcripts, the
+  database, and `hc ls`.
+- `public/`: `index.html` (the shell), `style.css` (theme tokens in both modes), and `js/`:
+  - `main.js`: routing
+  - `dashboard.js`, `projects.js`, `queue.js`: the views
+  - `charts.js`: charts
+  - `dom.js`: element builders, formatters, the API helper, markdown
 - `src/db.ts`: queue items and the decision log.
 - `src/projects.ts`: projects, tasks, events, and project repo/worktree creation.
 - `src/mcp.ts`: queue tools for every agent, plus project tools when `AGENT_DESK_PROJECT` is set.
@@ -71,6 +80,12 @@ AGENT_DESK_PORT=4799 AGENT_DESK_DIR=<dir> AGENT_DESK_PROJECTS=<scratch> node src
 
 Then drive it with playwright-core (`executablePath: "/usr/bin/chromium"`).
 
+- For UI changes, screenshot every page in light, dark and at 390px wide, and check for console errors
+  and horizontal overflow.
+- Do the error check in a normal browser context. Screenshot tricks like injecting styles need
+  `bypassCSP: true`, which would hide CSP violations.
+- A read-only look at real data is fine: the same `AGENT_DESK_DIR` on another port, without POSTs.
+
 - **`<dir>` must be inside a folder Claude Code already trusts**, or the manager stops at the trust
   prompt. You can't accept that prompt for Kevin, and editing `~/.claude.json` to fake it is blocked.
   A non-repo subfolder of a trusted repo works.
@@ -84,8 +99,17 @@ Then drive it with playwright-core (`executablePath: "/usr/bin/chromium"`).
   - checks the `Host` header (421)
   - requires `X-Agent-Desk: 1` plus JSON on every POST
   - names the cookie per port
-- **The UI** renders agent text with `textContent` only. The page CSP has no `unsafe-inline`, so use
-  classes, not `style=""`. Links must pass `safeHref` (http(s) only).
+- **The UI** renders agent text with `textContent` only, including the markdown renderer in `dom.js`,
+  which builds nodes and never uses `innerHTML`.
+  - The page CSP has no `unsafe-inline`, so use classes, not `style=""`. Setting sizes with
+    `el.style.x =` (CSSOM) is fine.
+  - Links must pass `safeHref` (http(s) only).
+- **Charts** follow the data-viz rules:
+  - one series colour, with status colours only for status
+  - every coloured mark has a text label or legend
+  - tooltips plus a table view
+  - no dual axes
+  - draw at the container's real width (see `columnChart`) so text isn't scaled.
 - **Artifacts** get generated names, are served only if recorded on the item, and carry
   `sandbox` CSP.
 - **The sandbox:**

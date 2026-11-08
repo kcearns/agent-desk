@@ -4,7 +4,8 @@
 
 | Piece | File | Runs as | Talks to |
 |---|---|---|---|
-| Web server and UI | `src/server.ts`, `public/` | the `agent-desk` systemd user service | SQLite, `hc` (to start, message and stop managers) |
+| Web server and UI | `src/server.ts`, `public/` (`index.html`, `style.css`, `js/*.js`) | the `agent-desk` systemd user service | SQLite, `hc` (to start, message and stop managers) |
+| Dashboard metrics | `src/metrics.ts` | a library, called on each `/api/dashboard` request | run folders, Claude Code transcripts, SQLite, `hc ls` |
 | Queue and decision log | `src/db.ts` | a library | SQLite |
 | Projects, tasks and the activity log | `src/projects.ts` | a library | SQLite, git (creating project repos and worktrees) |
 | MCP server | `src/mcp.ts` | one stdio process per agent session | SQLite |
@@ -103,6 +104,70 @@ when the run finishes or is discarded. The manager sets `done`, `failed` and `bl
 - Every 30 seconds the server stops the manager of any `done` project that isn't working or blocked.
 - The UI polls the API every 4 seconds. It skips polling while you're typing, and only redraws a
   panel when its data changed.
+
+## The web UI
+
+The UI is plain ES modules in `public/js/`, with no build step and no framework. The server serves
+`/js/<name>.js` for lowercase names only, so nothing outside that folder can be reached.
+
+| Module | |
+|---|---|
+| `main.js` | Hash routing (`#/dashboard`, `#/projects[/new|/<id>]`, `#/queue[/<id>]`, `#/history[/<id>]`, and the old `#project-<id>`), the sidebar, the theme, global keys, and polling every 4 s |
+| `dashboard.js` | The dashboard page |
+| `projects.js` | The projects index, the new-project form, and a project's page |
+| `queue.js` | Queue and history, with their keyboard shortcuts |
+| `charts.js` | Column chart, ranked bars and segmented bar: hand-built SVG/HTML with tooltips and a table view |
+| `dom.js` | `el()`/`svg()` builders (text only through `textContent`), formatting, the API helper, and the markdown subset |
+
+Polling only redraws a view when its data changed. It also skips redrawing while you're typing or
+a video is playing.
+
+Theme and chart colours follow a validated data-viz palette, defined as tokens at the top of
+`style.css` for both modes:
+
+- one series colour (`--series-1`)
+- status colours for good, warning and critical, always paired with a text label
+- hairline gridlines
+
+The CSP forbids inline styles. Charts set sizes through the CSSOM (`el.style.width`), which the CSP
+allows, and colour comes from classes.
+
+## API
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/items`, `/api/history`, `/api/stats` | the queue, answered items, and header stats |
+| GET | `/api/dashboard?days=7..90` | everything on the dashboard (`src/metrics.ts`) |
+| GET | `/api/projects`, `/api/projects/<id>` | the project list (with task counts and manager status), and one project with its tasks, events, items and manager |
+| GET | `/artifacts/<item>/<name>` | an attached file, if recorded on that item |
+| POST | `/api/items/<id>/answer` | `{action, choice?, comment?}` |
+| POST | `/api/projects` | `{title, brief, repo?}`. Creates the project and starts its manager. |
+| POST | `/api/projects/<id>/message`, `/stop`, `/restart` | message, stop, or restart the manager |
+
+Every POST needs `X-Agent-Desk: 1` and a JSON body; see [security](security.md).
+
+## Metrics
+
+`src/metrics.ts` computes the dashboard on request from data that already exists, so there's no
+separate store to keep in sync:
+
+- **OpenRouter spend** comes from the pi session logs in `runs/*/sessions/`. Every assistant message
+  carries its usage and `cost.total`. Spend is attributed to the day the tokens were used, to the
+  message's model, and to the run's template and project. Worker and reviewer sessions share a run's
+  folder, so a template's spend includes its reviews.
+- **Claude tokens** come from Claude Code's transcripts in `~/.claude/projects/<cwd with
+  non-alphanumerics as ->/`. Managers map from `projects/<id>`, and `desk-opus` workers from
+  `runs/<name>/wt`. A response split over several lines counts once (by message id). Tokens are
+  input, output, cache read and cache write. There are no dollars, because it's the Claude plan.
+- **Review quality** comes from the reviewer events `worker.ts` logs (`review N of <run>: VERDICT`).
+  First-review acceptance is the share of runs whose review 1 was ACCEPT.
+- **Run duration** comes from `run.json`'s `startedAt` to `finishedAt`. **Response time** is each
+  answered item's `created_at` to `answered_at`.
+- **Live agents** come from `hc ls`, classified by name: `pm-<id>` is a manager, `*-rv` a reviewer,
+  `lead-*` a lead, and known runs are workers.
+
+Parsed session files are cached by size and mtime, so repeat requests only parse files that changed.
+The real desk takes about 50 ms.
 
 ## What runs and what it costs
 

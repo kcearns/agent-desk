@@ -47,9 +47,33 @@ Then open http://localhost:4747, go to **Projects → + New project**, and descr
 
 ## Using it
 
-**Projects tab.** "+ New project" takes a title, a description, and optionally an existing repo. With
+The page has a sidebar with **Dashboard**, **Projects**, **Queue** and **History**. It follows your system
+light or dark setting, or you can pick one with the theme button. Every page has its own URL
+(`#/projects/3`, `#/queue/12`), so links and the back button work. On a phone the sidebar folds into
+a menu.
+
+**Dashboard** (the default page). Range: 7, 30 or 90 days.
+
+- **Headline:** worker spend (OpenRouter) for the range, plus today and all time.
+- **Tiles:**
+  - what's waiting on you
+  - active projects
+  - agents running now
+  - first-review acceptance rate
+  - how often agents predicted your answers
+  - tasks done
+- **Charts:**
+  - spend per day (hover a column, or "Show as table")
+  - spend by model, by worker template (including its reviews) and by project
+- **Delivery:** task status, runs per task, review rounds, median worker run time, and your median
+  response time.
+- **Claude usage:** tokens used by managers and Opus workers. These are on your Claude plan, so the
+  dashboard shows tokens, not dollars.
+- **Live and recent:** what's running right now, and recent activity across projects.
+
+**Projects.** The Projects page shows a card per project with its progress and cost. "+ New project" takes a title, a description, and optionally an existing repo. With
 no repo you get a new folder in `~/repos/desk-projects/`; with one, the work happens on a
-`project/<id>-…` branch of it. The project page shows:
+`project/<id>-…` branch of it. A project's page shows:
 
 - The manager's live status, and a warning if it's stuck on a dialog.
 - A message box. Messages are typed straight into the manager's session, so you can change the plan,
@@ -60,7 +84,7 @@ no repo you get a new folder in `~/repos/desk-projects/`; with one, the work hap
 - Stop, and Restart manager. Managers exit by themselves when a project is done; restart one to ask
   for follow-ups.
 
-**Queue tab.** Everything waiting on you, most urgent first. Answers go straight to the manager that asked.
+**Queue.** Everything waiting on you, most urgent first. Answers go straight to the manager that asked.
 
 | Key | Action |
 |---|---|
@@ -70,8 +94,10 @@ no repo you get a new folder in `~/repos/desk-projects/`; with one, the work hap
 | `c` | write a comment, sent with your next action |
 | `x` or Ctrl+Enter in the comment box | request changes (needs a comment) |
 | `d` | dismiss |
-| `h` | toggle history |
+| `g` then `d` / `p` / `q` / `h` | go to Dashboard / Projects / Queue / History |
 | `?` | help |
+
+Agent-written summaries and briefs are rendered as markdown: paragraphs, lists, bold, `code` and links.
 
 **Watching or taking over.** Every agent is a terminal in hc: `hc ls`, `hc attach pm-3` for the manager
 (Ctrl+\ detaches), `hc attach t2-build-the-ui-1a2b` for a worker.

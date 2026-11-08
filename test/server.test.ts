@@ -36,6 +36,15 @@ test("serves the page with a CSP", async () => {
   assert.match(String(r.headers["content-security-policy"]), /default-src 'none'/);
 });
 
+test("serves UI modules from public/js only", async () => {
+  const ok = await call("GET", "/js/main.js");
+  assert.equal(ok.status, 200);
+  assert.match(String(ok.headers["content-type"]), /javascript/);
+  assert.equal((await call("GET", "/js/../src/db.ts")).status, 404);
+  assert.equal((await call("GET", "/js/%2e%2e%2fpackage.json")).status, 404);
+  assert.equal((await call("GET", "/js/Main.js")).status, 404);
+});
+
 test("rejects foreign Host headers (DNS rebinding)", async () => {
   assert.equal((await call("GET", "/api/items", { host: `evil.example:${port}` })).status, 421);
 });

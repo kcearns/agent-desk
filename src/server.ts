@@ -5,6 +5,7 @@ import { hostname, networkInterfaces } from "node:os";
 import { extname, join } from "node:path";
 import { Desk, type Answer } from "./db.ts";
 import { managerStatus, messageManager, startManager, stopManager } from "./manager.ts";
+import { dashboard } from "./metrics.ts";
 import { projectLead, Projects } from "./projects.ts";
 
 const MIME: Record<string, string> = {
@@ -225,6 +226,10 @@ export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?
       if (path === "/api/items") return send(res, 200, desk.pending());
       if (path === "/api/history") return send(res, 200, desk.recent());
       if (path === "/api/stats") return send(res, 200, desk.stats());
+      if (path === "/api/dashboard") {
+        const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
+        return send(res, 200, dashboard(desk, projects, { days }));
+      }
       if (path === "/api/projects") {
         return send(
           res,
@@ -262,10 +267,11 @@ export function startServer(desk: Desk, port: number, host = "127.0.0.1", token?
 
       const statics: Record<string, [string, string]> = {
         "/": ["index.html", "text/html; charset=utf-8"],
-        "/app.js": ["app.js", "text/javascript; charset=utf-8"],
         "/style.css": ["style.css", "text/css; charset=utf-8"],
       };
-      const s = statics[path];
+      // UI modules: public/js/<name>.js, names checked so nothing outside that folder is reachable.
+      const js = path.match(/^\/js\/([a-z][a-z0-9-]*\.js)$/);
+      const s = js ? ([`js/${js[1]}`, "text/javascript; charset=utf-8"] as [string, string]) : statics[path];
       if (s && existsSync(join(publicDir, s[0]))) {
         return send(res, 200, readFileSync(join(publicDir, s[0]), "utf8"), {
           "Content-Type": s[1],
