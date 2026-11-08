@@ -192,3 +192,57 @@ export function projectLive(desk: Desk, projects: Projects, id: number, opts: { 
     },
   };
 }
+
+const RUN_NAME = /^[a-z][a-z0-9_-]{0,27}$/;
+const MAX_DOC = 40_000;
+
+function readDoc(file: string): string | null {
+  if (!existsSync(file)) return null;
+  const text = readFileSync(file, "utf8");
+  return text.length > MAX_DOC ? `${text.slice(0, MAX_DOC)}\n\n… (truncated)` : text;
+}
+
+/**
+ * One task's detail window: the task, its activity, and each of its worker runs with the worker's
+ * report and the reviewer's review. Only runs the task lists, whose run.json names this project and
+ * task, are read.
+ */
+export function taskDetail(desk: Desk, projects: Projects, id: number, seq: number) {
+  if (!projects.get(id)) return null;
+  let task;
+  try {
+    task = projects.task(id, seq);
+  } catch {
+    return null;
+  }
+  const runsDir = join(desk.dir, "runs");
+  const runs = task.runs
+    .filter((name) => RUN_NAME.test(name))
+    .flatMap((name) => {
+      const dir = join(runsDir, name);
+      let run;
+      try {
+        run = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+      } catch {
+        return [];
+      }
+      if (run.project !== id || run.taskSeq !== seq) return [];
+      const usd = run.cost?.usd ?? (run.status === "running" ? files(join(dir, "sessions")).flatMap(piUsage).reduce((s, u) => s + u.usd, 0) : null);
+      return [
+        {
+          name,
+          template: run.template,
+          status: run.status,
+          startedAt: run.startedAt,
+          finishedAt: run.finishedAt ?? null,
+          reviews: run.reviews ?? 0,
+          costUsd: usd,
+          diffstat: run.diffstat ?? null,
+          report: readDoc(join(dir, "report.md")),
+          review: readDoc(join(dir, "review.md")),
+        },
+      ];
+    });
+  const events = projects.events(id, 1000).filter((e) => e.taskId === task.id);
+  return { task, runs, events };
+}

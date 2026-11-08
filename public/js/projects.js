@@ -10,7 +10,6 @@ const COLUMNS = [
   ["done", "Done"],
   ["stuck", "Failed / blocked"],
 ];
-const openCards = new Set();
 let showAllActivity = false;
 let renderedKey = "";
 
@@ -158,6 +157,7 @@ export async function renderProject(root, id) {
     root.scrollTop = scroll;
   }
   if (live) updateLive(root, d.project, live);
+  await refreshTask();
 }
 
 const ACTION_KIND = { command: "Ran", file: "File", board: "Board", queue: "Asked", says: "Said", you: "You", other: "Tool" };
@@ -426,24 +426,175 @@ function projectView({ project: p, tasks, events, items, manager }, root) {
 }
 
 function taskCard(t) {
-  const d = el(
-    "details",
-    {},
-    el("summary", {}, el("span", { class: "seq", text: String(t.seq) }), el("span", { text: t.title })),
-    el("div", { class: "label", text: "Brief" }),
-    el("pre", { text: t.brief }),
-    el("div", { class: "label", text: "Verify" }),
-    el("pre", { text: t.verify }),
-    t.dependsOn.length ? el("div", { class: "meta", text: `Needs task ${t.dependsOn.join(", ")}` }) : null,
-    t.runs.length ? el("div", { class: "meta", text: `Runs: ${t.runs.join(", ")}` }) : null,
-  );
-  if (openCards.has(t.id)) d.open = true;
-  d.addEventListener("toggle", () => (d.open ? openCards.add(t.id) : openCards.delete(t.id)));
   const bits = [t.template?.replace("desk-", ""), t.attempts > 1 ? `${t.attempts} runs` : null, t.costUsd ? money(t.costUsd) : null].filter(Boolean);
-  return el("div", { class: `task tone-edge-${STATUS_TONE[t.status] ?? "muted"}` }, d, bits.length ? el("div", { class: "meta", text: bits.join(" · ") }) : null, t.note ? el("div", { class: "note", text: t.note }) : null);
+  return el(
+    "button",
+    {
+      type: "button",
+      class: `task tone-edge-${STATUS_TONE[t.status] ?? "muted"}`,
+      "aria-haspopup": "dialog",
+      onclick: () => openTask(t.projectId, t.seq),
+    },
+    el("span", { class: "task-title" }, el("span", { class: "seq", text: String(t.seq) }), el("span", { text: t.title })),
+    bits.length ? el("span", { class: "meta", text: bits.join(" · ") }) : null,
+    t.note ? el("span", { class: "note", text: t.note }) : null,
+  );
+}
+
+// ---------- Task window
+
+const TASK_STATUS_LABEL = { todo: "To do", running: "Working", review: "In review", done: "Done", failed: "Failed", blocked: "Blocked" };
+const RUN_TONE = { running: "info", finished: "good", discarded: "critical" };
+let openTaskRef = null; // { projectId, seq }
+let taskKey = "";
+const runTab = new Map(); // run name -> "report" | "review" | "changes"
+
+function taskDialog() {
+  let d = document.getElementById("task-dialog");
+  if (d) return d;
+  d = el("dialog", { id: "task-dialog", class: "task-dialog", "aria-labelledby": "task-dialog-title" });
+  // A click on the backdrop lands on the dialog itself; clicks inside land on its content.
+  d.addEventListener("click", (e) => {
+    if (e.target === d) d.close();
+  });
+  d.addEventListener("close", () => {
+    openTaskRef = null;
+    taskKey = "";
+    d.replaceChildren();
+  });
+  document.body.append(d);
+  return d;
+}
+
+async function openTask(projectId, seq) {
+  openTaskRef = { projectId, seq };
+  taskKey = "";
+  const d = taskDialog();
+  d.replaceChildren(el("div", { class: "task-win" }, el("p", { class: "sub", text: "Loading…" })));
+  if (!d.open) d.showModal();
+  await refreshTask();
+}
+
+/** Called on every poll of the project page; redraws the open task window only when it changed. */
+async function refreshTask() {
+  const ref = openTaskRef;
+  if (!ref) return;
+  let detail;
+  try {
+    detail = await api(`/api/projects/${ref.projectId}/tasks/${ref.seq}`);
+  } catch (e) {
+    detail = { error: e.message };
+  }
+  if (openTaskRef !== ref) return;
+  const key = JSON.stringify(detail);
+  if (key === taskKey) return;
+  taskKey = key;
+  const d = taskDialog();
+  const win = d.querySelector(".task-win");
+  const scroll = win?.scrollTop ?? 0;
+  d.replaceChildren(taskWindow(detail));
+  d.querySelector(".task-win").scrollTop = scroll;
+}
+
+function taskWindow(detail) {
+  const close = el("button", { type: "button", class: "btn close", "aria-label": "Close", text: "Close", onclick: () => taskDialog().close() });
+  if (detail.error) {
+    return el("div", { class: "task-win" }, el("div", { class: "win-head" }, el("h2", { id: "task-dialog-title", text: "Task not found" }), close), el("p", { class: "sub", text: detail.error }));
+  }
+  const { task: t, runs, events } = detail;
+  const facts = [
+    t.template ? ["Template", t.template] : null,
+    ["Attempts", String(t.attempts)],
+    ["Cost", t.costUsd ? money(t.costUsd) : "—"],
+    t.dependsOn.length ? ["Needs", t.dependsOn.map((n) => `task ${n}`).join(", ")] : null,
+    ["Updated", ago(t.updatedAt)],
+  ].filter(Boolean);
+  return el(
+    "div",
+    { class: "task-win" },
+    el(
+      "div",
+      { class: "win-head" },
+      el("div", {}, el("div", { class: "eyebrow", text: `Task ${t.seq}` }), el("h2", { id: "task-dialog-title", text: t.title })),
+      el("div", { class: "row" }, chip(TASK_STATUS_LABEL[t.status] ?? t.status, STATUS_TONE[t.status] ?? (t.status === "failed" ? "critical" : "neutral")), close),
+    ),
+    el("dl", { class: "win-facts" }, ...facts.map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v })))),
+    t.note ? el("p", { class: "notice", text: t.note }) : null,
+    el(
+      "div",
+      { class: "win-cols" },
+      el("section", {}, el("h3", { text: "Brief" }), markdown(t.brief)),
+      el("section", {}, el("h3", { text: "Verify" }), el("pre", { class: "code", text: t.verify || "—" })),
+    ),
+    el(
+      "section",
+      {},
+      el("h3", { text: runs.length === 1 ? "Worker run" : `Worker runs (${runs.length})` }),
+      runs.length ? el("div", { class: "runs" }, ...runs.slice().reverse().map(runBlock)) : el("p", { class: "sub", text: "No worker has run this task yet." }),
+    ),
+    events.length
+      ? el(
+          "section",
+          {},
+          el("h3", { text: "Activity" }),
+          el("ol", { class: "feed" }, ...events.map((ev) => el("li", {}, el("div", { class: "feed-meta", text: `${ev.actor} · ${ago(ev.at)}` }), el("div", { class: "feed-text", text: ev.text })))),
+        )
+      : null,
+  );
+}
+
+function runBlock(r) {
+  const secs = r.startedAt ? ((r.finishedAt ? Date.parse(r.finishedAt) : Date.now()) - Date.parse(r.startedAt)) / 1000 : null;
+  const meta = [
+    r.template?.replace("desk-", ""),
+    secs != null ? `${r.finishedAt ? "took" : "running for"} ${duration(Math.round(secs))}` : null,
+    r.reviews ? `${r.reviews} review${r.reviews === 1 ? "" : "s"}` : null,
+    r.costUsd != null ? money(r.costUsd) : null,
+  ].filter(Boolean);
+  const tabs = [
+    ["report", "Report", r.report],
+    ["review", "Review", r.review],
+    ["changes", "Changes", r.diffstat],
+  ];
+  let tab = runTab.get(r.name) ?? (r.review ? "review" : "report");
+  const body = el("div", { class: "run-body" });
+  const buttons = tabs.map(([id, label]) =>
+    el("button", {
+      type: "button",
+      text: label,
+      onclick: () => {
+        tab = id;
+        runTab.set(r.name, id);
+        show();
+      },
+    }),
+  );
+  const show = () => {
+    tabs.forEach(([id], i) => {
+      buttons[i].classList.toggle("active", id === tab);
+      buttons[i].setAttribute("aria-pressed", String(id === tab));
+    });
+    const [, label, text] = tabs.find(([id]) => id === tab);
+    if (!text) body.replaceChildren(el("p", { class: "sub", text: tab === "changes" ? "Nothing committed yet." : `No ${label.toLowerCase()} yet.` }));
+    else body.replaceChildren(tab === "changes" ? el("pre", { class: "code", text }) : markdown(text));
+  };
+  show();
+  return el(
+    "div",
+    { class: "run" },
+    el(
+      "div",
+      { class: "run-head" },
+      el("div", {}, el("div", { class: "run-name", text: r.name }), el("div", { class: "meta", text: meta.join(" · ") })),
+      chip(r.status, RUN_TONE[r.status] ?? "neutral"),
+    ),
+    el("div", { class: "seg-control", role: "group", "aria-label": "Show" }, ...buttons),
+    body,
+  );
 }
 
 export function resetProjects() {
   renderedKey = "";
+  document.getElementById("task-dialog")?.close();
   showAllActivity = false;
 }

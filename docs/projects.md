@@ -129,11 +129,13 @@ Both cards come from `GET /api/projects/<id>/live` (`src/live.ts`). They update 
 4 seconds without redrawing the rest of the page.
 
 - The board columns are To do, Working, In review, Done, and Failed/blocked. Each card shows the
-  template, attempts (number of worker runs) and cost. Expand a card for its brief, verify steps,
-  dependencies and run names.
-- The manager panel shows its hc status and current activity. It turns amber when the manager is
-  `blocked` on a dialog, or hasn't reported a status 45 seconds after starting (usually the folder-trust
-  prompt).
+  template, attempts (number of worker runs) and cost.
+- **Click a card** to open the task in a window (`GET /api/projects/<id>/tasks/<seq>`, also in
+  `src/live.ts`). It shows the brief, the verify steps, the manager's note, the task's own activity, and
+  every worker run, newest first. Each run has its template, duration, review count and cost, plus three
+  tabs: the worker's **Report** (`report.md`), the reviewer's **Review** (`review.md`), and the
+  **Changes** (diffstat). The window follows the polling, so a running task updates while it's open.
+  Escape, Close or a click outside closes it.
 - The activity log has entries from you, the manager, workers, reviewers and the desk itself.
 - `hc ls` lists every terminal. `node src/worker.ts ls` lists runs with their status and cost.
 

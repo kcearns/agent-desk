@@ -11,7 +11,7 @@ process.env.FAKE_HC_LOG = join(tmp, "hc.log");
 const { Desk } = await import("../src/db.ts");
 const { Projects } = await import("../src/projects.ts");
 const { claudeProjectDir } = await import("../src/metrics.ts");
-const { describeTool, projectLive } = await import("../src/live.ts");
+const { describeTool, projectLive, taskDetail } = await import("../src/live.ts");
 
 test("tool calls read as plain actions", () => {
   assert.deepEqual(describeTool("Bash", { command: "npm test", description: "Run the tests" }), { kind: "command", text: "Run the tests" });
@@ -78,4 +78,33 @@ test("project live view: actions newest first, sub-agents, stats", () => {
   } finally {
     delete process.env.FAKE_HC_LS;
   }
+});
+
+test("task detail: only the task's own runs, with report and review", () => {
+  const desk = new Desk(join(tmp, "desk-task"));
+  const projects = new Projects(desk);
+  const p = projects.create({ title: "Shop", brief: "A small shop site." });
+  projects.addTasks(p.id, [{ title: "Cart", brief: "Build the cart page.", verify: "npm test" }]);
+  const mk = (name: string, json: object, files: Record<string, string> = {}) => {
+    const dir = join(desk.dir, "runs", name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "run.json"), JSON.stringify({ name, template: "desk-flash", status: "finished", ...json }));
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+  };
+  mk("t1-cart", { project: p.id, taskSeq: 1, cost: { usd: 0.03 }, diffstat: " cart.ts | 4 ++++" }, { "report.md": "Built it.", "review.md": "VERDICT: ACCEPT" });
+  mk("t9-other", { project: p.id + 1, taskSeq: 1 }, { "report.md": "not this project" });
+  projects.updateTask(p.id, 1, { run: "t1-cart" });
+  projects.updateTask(p.id, 1, { run: "t9-other" });
+  projects.updateTask(p.id, 1, { run: "../escape" });
+  projects.log(p.id, 1, "manager", "Merged task 1");
+  projects.log(p.id, null, "manager", "Unrelated");
+
+  const d = taskDetail(desk, projects, p.id, 1)!;
+  assert.deepEqual(d.runs.map((r) => r.name), ["t1-cart"]);
+  assert.equal(d.runs[0].report, "Built it.");
+  assert.equal(d.runs[0].review, "VERDICT: ACCEPT");
+  assert.equal(d.runs[0].costUsd, 0.03);
+  assert.deepEqual(d.events.map((e) => e.text), ["Merged task 1"]);
+  assert.equal(taskDetail(desk, projects, p.id, 5), null);
+  assert.equal(taskDetail(desk, projects, 999, 1), null);
 });

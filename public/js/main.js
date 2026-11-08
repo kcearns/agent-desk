@@ -118,7 +118,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") t.blur();
     return;
   }
-  if (e.ctrlKey || e.metaKey || e.altKey || $("#help").open) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
   if (e.key === "?") {
     e.preventDefault();
     $("#help").showModal();

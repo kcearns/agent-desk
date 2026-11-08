@@ -80,7 +80,8 @@ no repo you get a new folder in `~/repos/desk-projects/`; with one, the work hap
 - A message box. Messages are typed straight into the manager's session, so you can change the plan,
   answer a question, or ask for more.
 - The board: To do, Working, In review, Done, Failed/blocked. Each card shows the template used, the
-  attempts and the cost. Expand a card for its brief and verify steps.
+  attempts and the cost. Click a card to open it in a window: its brief, verify steps, activity, and
+  each worker run's report, review and changes.
 - This project's items on your queue, and the activity log.
 - Stop, and Restart manager. Managers exit by themselves when a project is done; restart one to ask
   for follow-ups.
