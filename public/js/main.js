@@ -25,7 +25,7 @@ const NAV = { dashboard: "dashboard", queue: "queue", history: "history", projec
 async function render({ fresh = false } = {}) {
   try {
     if (route.name === "dashboard") await renderDashboard(view, { force: fresh });
-    else if (route.name === "queue" || route.name === "history") await renderQueue(view, route.name, fresh ? route.arg : null);
+    else if (route.name === "queue" || route.name === "history") await renderQueue(view, route.name, fresh ? route.arg : null, fresh);
     else if (route.name === "projects") await renderProjects(view);
     else if (route.name === "new-project") fresh && renderNewProject(view);
     else if (route.name === "project") await renderProject(view, route.arg);

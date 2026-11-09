@@ -5,8 +5,9 @@ import { $, ago, api, chip, el, markdown, PRIORITY, safeHref } from "./dom.js";
 const state = { mode: "queue", items: [], selectedId: null, comment: "", busy: false, renderedKey: "", root: null };
 const KIND = { review: "Review", decision: "Decision", idea: "Idea" };
 
-export async function renderQueue(root, mode, selectId) {
-  const fresh = state.root !== root || state.mode !== mode;
+export async function renderQueue(root, mode, selectId, rebuild = false) {
+  // Rebuild whenever the view was cleared (navigating away and back), not just on the first visit.
+  const fresh = rebuild || state.root !== root || state.mode !== mode || !$("#q-list", root);
   state.root = root;
   state.mode = mode;
   if (fresh) {
