@@ -46,7 +46,7 @@
     --series-1: #3987e5;
     --good-ink: #0ca30c;
     --info: #3987e5;
-    --shadow: none;
+    --shadow: 0 0 0 0 transparent;
   }
 }
 :root[data-theme="dark"] {
@@ -67,7 +67,7 @@
   --series-1: #3987e5;
   --good-ink: #0ca30c;
   --info: #3987e5;
-  --shadow: none;
+  --shadow: 0 0 0 0 transparent;
 }
 
 * { box-sizing: border-box; }
@@ -461,7 +461,7 @@ a.tile:hover { text-decoration: none; background: var(--hover); }
 /* Project page: manager live + stats */
 .manager-row { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
 @media (max-width: 1100px) { .manager-row { grid-template-columns: minmax(0, 1fr); } }
-.live-card.attention { box-shadow: 0 0 0 2px var(--warning), var(--shadow); }
+.live-card.attention, .project-card.attention { box-shadow: 0 0 0 2px var(--warning), var(--shadow); }
 .live-card .card-head { margin-bottom: 6px; }
 .live-now { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 500; margin: 0 0 6px; min-height: 24px; }
 .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--info); flex-shrink: 0; animation: pulse 1.6s ease-in-out infinite; }

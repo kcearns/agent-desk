@@ -55,12 +55,19 @@ function projectCard(p) {
   fill.style.width = total ? `${(done / total) * 100}%` : "0%";
   progress.append(fill);
   const mgr = p.manager;
+  const stuck = managerStuck(mgr, mgr?.ageSeconds);
   return el(
     "a",
-    { class: "card project-card", href: `#/projects/${p.id}` },
-    el("div", { class: "row1" }, chip(PROJECT_STATUS[p.status], STATUS_TONE[p.status]), mgr?.state === "live" ? chip(`manager ${mgr.status ?? "starting"}`, STATUS_TONE[mgr.status] ?? "muted") : null),
+    { class: `card project-card${stuck ? " attention" : ""}`, href: `#/projects/${p.id}` },
+    el(
+      "div",
+      { class: "row1" },
+      chip(PROJECT_STATUS[p.status], STATUS_TONE[p.status]),
+      stuck ? chip("manager needs you", "warning") : mgr?.state === "live" ? chip(`manager ${mgr.status ?? "starting"}`, STATUS_TONE[mgr.status] ?? "muted") : null,
+    ),
     el("h2", { text: p.title }),
     el("p", { class: "sub clamp", text: p.brief }),
+    stuck ? el("p", { class: "notice", text: `The manager is waiting at a prompt. Answer it in a terminal: hc attach pm-${p.id}` }) : null,
     progress,
     el("div", { class: "meta", text: `${total ? `${done}/${total} tasks` : "No plan yet"} · ${money(p.costUsd)} · updated ${ago(p.updatedAt)}` }),
   );
@@ -172,6 +179,14 @@ function duration(sec) {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
+/**
+ * A live manager that is sitting at a dialog instead of working: hc says so ("blocked"), or it has
+ * reported nothing at all well after starting, which is almost always a folder-trust prompt.
+ */
+function managerStuck(m, ageSeconds) {
+  return m?.state === "live" && (m.status === "blocked" || (!m.status && (ageSeconds ?? 0) > 45));
+}
+
 /** Fill the two manager cards from /live. Touches only their own containers. */
 function updateLive(root, p, live) {
   // Native replaceChildren() would print null as text; drop empties first.
@@ -182,27 +197,29 @@ function updateLive(root, p, live) {
   if (!box("live-status")) return;
   const m = live.manager;
   const isLive = m?.state === "live";
-  const status = !m ? "not running" : !isLive ? "exited" : m.status ?? "starting";
+  const stuck = managerStuck(m, m?.uptimeSeconds);
   const blocked = isLive && m.status === "blocked";
-  const silent = isLive && !m.status && (m.uptimeSeconds ?? 0) > 45;
+  const status = !m ? "not running" : !isLive ? "exited" : stuck ? "needs you" : m.status ?? "starting";
 
   box("live-status").replaceChildren(
-    chip(status, STATUS_TONE[status] ?? "muted"),
+    chip(status, stuck ? "warning" : STATUS_TONE[status] ?? "muted"),
     isLive && m.uptimeSeconds != null ? el("span", { class: "meta", text: `up ${duration(m.uptimeSeconds)}` }) : null,
   );
   box("live-now").replaceChildren(
     isLive && m.status === "working" ? el("span", { class: "pulse", "aria-hidden": "true" }) : null,
     el("span", {
       text: isLive
-        ? m.message || (m.status === "idle" || m.status === "done" ? "Waiting for its next instruction." : "Working…")
+        ? stuck
+          ? "Stopped at a prompt in its terminal. Nothing will happen until you answer it."
+          : m.message || (m.status === "idle" || m.status === "done" ? "Waiting for its next instruction." : m.status ? "Working…" : "Starting…")
         : p.status === "done"
           ? "Finished. Restart the manager for follow-ups."
           : "Not running.",
     }),
   );
-  root.querySelector(".live-card")?.classList.toggle("attention", blocked || silent);
+  root.querySelector(".live-card")?.classList.toggle("attention", stuck);
   box("live-notice").replaceChildren(
-    blocked || silent
+    stuck
       ? el("p", { class: "notice", text: `${blocked ? "It's waiting on a dialog." : "It hasn't reported in yet; it may be waiting on a dialog such as folder trust."} Answer it in a terminal: hc attach pm-${p.id} (Ctrl+\\ to detach).` })
       : null,
   );

@@ -76,7 +76,8 @@ a menu.
 no repo you get a new folder in `~/repos/desk-projects/`; with one, the work happens on a
 `project/<id>-…` branch of it. A project's page shows:
 
-- The manager's live status, and a warning if it's stuck on a dialog.
+- The manager's live status, and a warning if it's stuck on a dialog (also shown on its card in the
+  Projects list).
 - A message box. Messages are typed straight into the manager's session, so you can change the plan,
   answer a question, or ask for more.
 - The board: To do, Working, In review, Done, Failed/blocked. Each card shows the template used, the

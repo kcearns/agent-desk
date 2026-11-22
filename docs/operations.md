@@ -102,14 +102,19 @@ question is asked per repo root. Trust carries down to subfolders that aren't re
 - **`desk-opus` workers** run in `~/.agent-desk/runs/<name>/wt`, which is a git worktree, so they may
   still ask. Answer it with `hc attach <name>`. Managers are told never to accept it themselves.
 
-If a manager hasn't reported a status 45 seconds after starting, the project page turns amber and says
-to `hc attach pm-<id>`. That's almost always this prompt.
+Newer Claude Code versions (seen on 2.1.330) also ask before adding the project repo passed with
+`--add-dir`: "Adding a new directory … is this one you trust?". That answer holds for one session
+only, so it comes back on every new project and every restart until the folder is trusted another way.
+
+If a manager hasn't reported a status 45 seconds after starting, its card on the Projects list and its
+panel on the project page turn amber, show "needs you", and say to `hc attach pm-<id>`. That's almost
+always one of these prompts.
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
-| Manager panel amber, "hasn't reported in yet" | It's at a dialog, usually folder trust. `hc attach pm-<id>`, answer it, then Ctrl+\. |
+| Project card or manager panel amber, "needs you" | It's at a dialog, usually folder trust. `hc attach pm-<id>`, answer it, then Ctrl+\. |
 | Manager `blocked` | A permission or question dialog. Same fix. |
 | Manager "not running" on an active project | It exited or was stopped. Click **Restart manager**. |
 | `worker.ts start` returns `firstMessageSent: false` | The worker isn't ready, usually because of a dialog. `hc read <name>`. |
