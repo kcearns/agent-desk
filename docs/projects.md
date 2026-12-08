@@ -89,7 +89,7 @@ and two CSS bugs that reviewers had passed.
 
 ## Talking to a running project
 
-- **The message box** on the project page types `[Kevin, via Agent Desk] <your text>` into the
+- **The message box** on the project page types `[User, via Agent Desk] <your text>` into the
   manager's session. Use it to add scope, change direction, or answer something it logged. The manager
   treats these messages as instructions.
 - **Queue answers** reach the manager immediately: the server nudges it to call `get_answers`.

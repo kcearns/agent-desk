@@ -17,6 +17,8 @@ export interface Action {
 }
 
 const MAX_ACTIONS = 25;
+/** The tag manager.ts puts on board messages. Any name before the comma, so older transcripts still match. */
+const FROM_DESK = /^\[[^\]\n]{1,40}, via Agent Desk\]\s*/;
 const cache = new Map<string, { key: string; actions: Action[]; toolCalls: number; activeSeconds: number }>();
 
 const clip = (s: string, n = 160) => {
@@ -83,8 +85,8 @@ export function transcriptActions(file: string): { actions: Action[]; toolCalls:
           actions.push({ at, kind: "says", text: clip(c.text, 220) });
         }
       }
-    } else if (e.type === "user" && typeof e.message?.content === "string" && e.message.content.startsWith("[Kevin, via Agent Desk]")) {
-      actions.push({ at, kind: "you", text: clip(e.message.content.replace("[Kevin, via Agent Desk]", ""), 200) });
+    } else if (e.type === "user" && typeof e.message?.content === "string" && FROM_DESK.test(e.message.content)) {
+      actions.push({ at, kind: "you", text: clip(e.message.content.replace(FROM_DESK, ""), 200) });
     }
   }
   const activeSeconds = last > first ? Math.round((last - first) / 1000) : 0;

@@ -15,6 +15,7 @@
    survive logout.
 3. **This repo.**
    ```bash
+   git clone https://github.com/kcearns/agent-desk ~/repos/agent-desk
    cd ~/repos/agent-desk && npm install
    node src/worker.ts install-templates
    ```

@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Desk } from "../src/db.ts";
 
-test("an agent files, Kevin answers, the agent collects", async () => {
+test("an agent files, the user answers, the agent collects", async () => {
   const dir = mkdtempSync(join(tmpdir(), "desk-"));
   const transport = new StdioClientTransport({
     command: process.execPath,

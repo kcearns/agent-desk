@@ -1,10 +1,10 @@
 {
-  "repo": "~/repos/kcearns.tech-website",
+  "repo": "~/repos/my-website",
   "model": "opus",
   "interval": "4h",
   "allowedTools": [
     "mcp__agent-desk",
-    "Bash(node ~/repos/agent-desk/src/worker.ts *)",
+    "Bash(node {{AGENT_DESK}}/src/worker.ts *)",
     "Bash(hc wait *)", "Bash(hc read *)", "Bash(hc send *)", "Bash(hc get *)", "Bash(hc ls)",
     "Bash(npm run check)", "Bash(npm run build)", "Bash(npm outdated*)", "Bash(npm ci)",
     "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(git fetch*)",

@@ -1,18 +1,18 @@
 # agent-desk
 
-Kevin's local system for handing work to agents:
+A local system for handing work to agents:
 
 - **Projects**: a Claude Opus manager plans the work, sandboxed pi workers do the tasks, and reviewers
   on a different model check each one.
-- **A board** where Kevin follows each project.
-- **One queue** where he answers decisions and reviews, from the keyboard, across his LAN.
+- **A board** where the user follows each project.
+- **One queue** where they answer decisions and reviews, from the keyboard, across their LAN.
 
 Start with README.md, then the doc for whatever you're changing: architecture, projects, workers,
 security, operations, mcp or leads.
 
 ## Commands
 
-- `npm test`: `node --test test/` (32 tests: queue, HTTP security, MCP round trips, workers, sandbox
+- `npm test`: `node --test test/` (33 tests: queue, HTTP security, MCP round trips, workers, sandbox
   arguments, projects, metrics, live view, task window)
 - `npm run typecheck`: `tsc --noEmit`. Run both before committing.
 - `npm start`: the server on :4747. In real use it's the systemd user service `agent-desk`; restart
@@ -68,7 +68,7 @@ security, operations, mcp or leads.
 
 - **Never touch real state.** Tests set `AGENT_DESK_DIR` and `AGENT_DESK_PROJECTS` to temp dirs, and
   `AGENT_DESK_HC` to `test/fake-hc.mjs`. The fake logs each call to `FAKE_HC_LOG` and returns canned
-  JSON; `FAKE_HC_STATE` sets the status it reports. Never run tests against Kevin's hc core or
+  JSON; `FAKE_HC_STATE` sets the status it reports. Never run tests against the user's hc core or
   `~/.agent-desk`.
 - **Add a test** for any new security check or state transition. Existing ones to follow: the planted
   git hook in `worker.test.ts`, DNS rebinding and the token in `server.test.ts`, the MCP round trips.
@@ -90,10 +90,10 @@ Then drive it with playwright-core (`executablePath: "/usr/bin/chromium"`).
 - A read-only look at real data is fine: the same `AGENT_DESK_DIR` on another port, without POSTs.
 
 - **`<dir>` must be inside a folder Claude Code already trusts**, or the manager stops at the trust
-  prompt. You can't accept that prompt for Kevin, and editing `~/.claude.json` to fake it is blocked.
+  prompt. You can't accept that prompt for the user, and editing `~/.claude.json` to fake it is blocked.
   A non-repo subfolder of a trusted repo works.
 - **Afterwards,** clean up: stop its `pm-*` terminals, kill the port, and delete the dirs.
-- **Tell Kevin** when you run a separate instance. He won't see it on his own board.
+- **Tell the user** when you run a separate instance. They won't see it on their own board.
 
 ## Invariants (don't break these)
 
@@ -130,12 +130,12 @@ Then drive it with playwright-core (`executablePath: "/usr/bin/chromium"`).
   added via `--add-dir`. Their denylist blocks push, publish, deploy and `hc server`.
 - **Worker names** are at most 28 characters, so `<name>-rv` fits hc's 32-character limit.
 
-## Working on Kevin's machine
+## Working on the user's machine
 
 - **hc terminals.** Never `hc server stop`/`restart` or kill terminals you didn't start. Other agents
   may be running. `hc ls` shows everything.
-- **Answering for Kevin.** Don't accept trust, permission or "cloud schedule" dialogs on his behalf.
-  Tell him to `hc attach` and answer.
+- **Answering for the user.** Don't accept trust, permission or "cloud schedule" dialogs on their behalf.
+  Tell them to `hc attach` and answer.
 - **Docs.** When behaviour changes, update the matching doc and README in the same commit. The docs
   are the user manual.
-- **Commits.** Commit when a change is done and tested. There's no remote, so nothing is pushed.
+- **Commits.** Commit when a change is done and tested. Don't push unless asked.

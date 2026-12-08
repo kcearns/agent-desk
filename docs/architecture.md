@@ -99,7 +99,7 @@ when the run finishes or is discarded. The manager sets `done`, `failed` and `bl
 ## Push, not poll
 
 - When you answer a queue item filed by `project-<id>`, the server types
-  `[Kevin, via Agent Desk] I answered queue item #n … Call get_answers.` into that manager. Board
+  `[User, via Agent Desk] I answered queue item #n … Call get_answers.` into that manager. Board
   messages arrive the same way.
 - Every 30 seconds the server stops the manager of any `done` project that isn't working or blocked.
 - The UI polls the API every 4 seconds. It skips polling while you're typing, and only redraws a

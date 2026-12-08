@@ -8,8 +8,8 @@ import { deskDir } from "./worker.ts";
  * Run a lead: a long-lived Claude Code session in an hc terminal, on /loop, with the agent-desk MCP
  * server, its charter as extra system prompt, and a fixed tool allowlist.
  *
- *   node src/lead.ts start website      # hc terminal "lead-website"
- *   node src/lead.ts stop website
+ *   node src/lead.ts start example-website   # hc terminal "lead-example-website"
+ *   node src/lead.ts stop example-website
  *   node src/lead.ts status
  *
  * Config lives in leads/<name>/ (lead.json + charter.md). Lead state lives in ~/.agent-desk/leads/<name>/.
@@ -31,14 +31,22 @@ const hc = (...args: string[]) => JSON.parse(execFileSync(HC, [...args, "--json"
 export function leadArgv(name: string) {
   const dir = join(root, "leads", name);
   if (!/^[a-z][a-z0-9-]{0,20}$/.test(name) || !existsSync(join(dir, "lead.json"))) throw new Error(`no lead ${name} in ${root}/leads`);
-  const cfg: LeadConfig = JSON.parse(readFileSync(join(dir, "lead.json"), "utf8"));
+  // {{AGENT_DESK}} in lead.json, the charter and lead-instructions.md is this checkout's path.
+  const fill = (t: string) => t.replaceAll("{{AGENT_DESK}}", root);
+  const raw: LeadConfig = JSON.parse(readFileSync(join(dir, "lead.json"), "utf8"));
+  const cfg: LeadConfig = {
+    ...raw,
+    repo: fill(raw.repo),
+    allowedTools: raw.allowedTools.map(fill),
+    disallowedTools: raw.disallowedTools.map(fill),
+  };
   const state = join(deskDir(), "leads", name);
   mkdirSync(state, { recursive: true });
 
   const notes = join(state, "notes.md");
   if (!existsSync(notes)) writeFileSync(notes, `# ${name} lead notes\n\nNothing yet.\n`);
   const prompt = join(state, "system-prompt.md");
-  writeFileSync(prompt, [readFileSync(join(dir, "charter.md"), "utf8"), readFileSync(join(root, "docs", "lead-instructions.md"), "utf8")].join("\n\n"));
+  writeFileSync(prompt, fill([readFileSync(join(dir, "charter.md"), "utf8"), readFileSync(join(root, "docs", "lead-instructions.md"), "utf8")].join("\n\n")));
   const mcp = join(state, "mcp.json");
   writeFileSync(
     mcp,

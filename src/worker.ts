@@ -197,7 +197,7 @@ export function start(opts: {
       : {
           hint:
             `The task was not delivered (${launched.first_message?.reason ?? "unknown"}). Run hc read ${name}. ` +
-            "If it's a folder-trust or permission dialog, ask Kevin; don't accept it yourself.",
+            "If it's a folder-trust or permission dialog, ask the user; don't accept it yourself.",
         }),
   };
 }

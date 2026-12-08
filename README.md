@@ -36,6 +36,7 @@ type stripping), git, `bwrap`, Chromium at `/usr/bin/chromium` (for captures),
 OpenRouter, and Claude Code.
 
 ```bash
+git clone https://github.com/kcearns/agent-desk ~/repos/agent-desk && cd ~/repos/agent-desk
 npm install
 node src/worker.ts install-templates   # worker/reviewer templates → ~/.config/herdr-core/templates
 cd ~/.agent-desk && claude             # once: "Yes, I trust this folder", then /exit
@@ -126,7 +127,7 @@ Done:
 
 1. Queue, MCP tools and the decision log.
 2. Workers on hc, sandboxed, with cost tracking.
-3. Leads, plus a website maintenance lead (now stopped).
+3. Leads, with an example website maintenance lead.
 4. Screenshots and video on reviews (`src/capture.ts`).
 5. Projects: manager, reviewer, board.
 
@@ -136,3 +137,7 @@ Next:
   answers. The header already tracks how often agents' recommendations match your choices.
 - Voice: push-to-talk with local Whisper into the comment and message boxes.
 - A network sandbox for workers (they can currently reach the internet).
+
+## License
+
+[MIT](LICENSE)

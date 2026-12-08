@@ -7,7 +7,7 @@ import { managerName, projectLead, type Project } from "./projects.ts";
 /**
  * The project manager: a Claude Code session (Opus) in an hc terminal, one per project. It plans the
  * project into tasks, delegates them to workers, has every result reviewed, integrates, and only
- * comes to Kevin through the queue.
+ * comes to the user through the queue.
  */
 
 const root = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
@@ -102,9 +102,9 @@ export function managerStatus(
   }
 }
 
-/** Type a message into the manager's session, tagged so it knows it's from Kevin via the desk. */
+/** Type a message into the manager's session, tagged so it knows it's from the user via the desk. */
 export function messageManager(id: number, text: string) {
-  return hc("send", managerName(id), `[Kevin, via Agent Desk] ${text}`);
+  return hc("send", managerName(id), `[User, via Agent Desk] ${text}`);
 }
 
 export function stopManager(id: number) {

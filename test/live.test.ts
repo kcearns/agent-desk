@@ -11,7 +11,7 @@ process.env.FAKE_HC_LOG = join(tmp, "hc.log");
 const { Desk } = await import("../src/db.ts");
 const { Projects } = await import("../src/projects.ts");
 const { claudeProjectDir } = await import("../src/metrics.ts");
-const { describeTool, projectLive, taskDetail } = await import("../src/live.ts");
+const { describeTool, projectLive, taskDetail, transcriptActions } = await import("../src/live.ts");
 
 test("tool calls read as plain actions", () => {
   assert.deepEqual(describeTool("Bash", { command: "npm test", description: "Run the tests" }), { kind: "command", text: "Run the tests" });
@@ -45,7 +45,7 @@ test("project live view: actions newest first, sub-agents, stats", () => {
   writeFileSync(
     join(tdir, "t.jsonl"),
     [
-      { type: "user", timestamp: at(0), message: { content: "[Kevin, via Agent Desk] Use SQLite" } },
+      { type: "user", timestamp: at(0), message: { content: "[User, via Agent Desk] Use SQLite" } },
       { type: "assistant", timestamp: at(5), message: { id: "a", content: [{ type: "tool_use", name: "Bash", input: { description: "Install deps" } }], usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } },
       { type: "assistant", timestamp: at(65), message: { id: "b", content: [{ type: "text", text: "Starting task 1." }], usage: { input_tokens: 1, output_tokens: 3, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } },
     ]
@@ -107,4 +107,19 @@ test("task detail: only the task's own runs, with report and review", () => {
   assert.deepEqual(d.events.map((e) => e.text), ["Merged task 1"]);
   assert.equal(taskDetail(desk, projects, p.id, 5), null);
   assert.equal(taskDetail(desk, projects, 999, 1), null);
+});
+
+test("board messages are read under any sender tag, so older transcripts still show them", () => {
+  const file = join(tmp, "tags.jsonl");
+  writeFileSync(
+    file,
+    [
+      { type: "user", timestamp: "2026-11-08T10:00:00Z", message: { content: "[User, via Agent Desk] Use SQLite" } },
+      { type: "user", timestamp: "2026-11-08T10:01:00Z", message: { content: "[Sam, via Agent Desk] Add a footer" } },
+      { type: "user", timestamp: "2026-11-08T10:02:00Z", message: { content: "Not from the board" } },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n"),
+  );
+  assert.deepEqual(transcriptActions(file).actions.map((a) => a.text), ["Add a footer", "Use SQLite"]);
 });

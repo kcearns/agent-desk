@@ -36,7 +36,7 @@ function view(i: Item) {
 }
 
 const common = {
-  title: z.string().min(3).max(120).describe("One line, what you need from Kevin."),
+  title: z.string().min(3).max(120).describe("One line, what you need from the user."),
   summary: z
     .string()
     .min(10)
@@ -59,7 +59,7 @@ const common = {
     .max(10)
     .optional()
     .describe("PRs, preview deploys, CI runs."),
-  confidence: z.number().min(0).max(1).optional().describe("How sure you are Kevin will agree with your recommendation."),
+  confidence: z.number().min(0).max(1).optional().describe("How sure you are the user will agree with your recommendation."),
 };
 
 server.registerTool(
@@ -67,11 +67,11 @@ server.registerTool(
   {
     title: "Request a review",
     description:
-      "Put a finished piece of work (usually a PR) in Kevin's review queue. Attach screenshots and a short " +
+      "Put a finished piece of work (usually a PR) in the user's review queue. Attach screenshots and a short " +
       "video demo for anything user-visible. Do not wait: keep working and call get_answers later.",
     inputSchema: {
       ...common,
-      recommendation: z.enum(["approve", "reject"]).optional().describe("What you expect Kevin to do."),
+      recommendation: z.enum(["approve", "reject"]).optional().describe("What you expect the user to do."),
       screenshots: z.array(z.string()).max(10).optional().describe("Absolute paths to PNG/JPEG/WebP files."),
       video: z.string().optional().describe("Absolute path to a short .webm/.mp4 demo."),
       files: z.array(z.string()).max(10).optional().describe("Other absolute file paths to attach."),
@@ -91,7 +91,7 @@ server.registerTool(
   {
     title: "Ask for a decision",
     description:
-      "Ask Kevin to choose between options. Use this only for choices you genuinely cannot make from your " +
+      "Ask the user to choose between options. Use this only for choices you genuinely cannot make from your " +
       "charter and preferences. Give your recommendation and confidence. Do not wait for the answer.",
     inputSchema: {
       ...common,
@@ -112,7 +112,7 @@ server.registerTool(
   "share_idea",
   {
     title: "Share an idea",
-    description: "Suggest something Kevin hasn't asked for. Low priority by default. He can approve, reject or dismiss it.",
+    description: "Suggest something the user hasn't asked for. Low priority by default. They can approve, reject or dismiss it.",
     inputSchema: { ...common, priority: common.priority.default(4) },
   },
   async (args) => {
@@ -129,7 +129,7 @@ server.registerTool(
   {
     title: "Collect answers",
     description:
-      "Return Kevin's answers to your items that you haven't collected yet, then mark them collected. " +
+      "Return the user's answers to your items that you haven't collected yet, then mark them collected. " +
       "Call at the start of each work cycle and act on every answer. 'changes' means do what the comment says " +
       "and file a new review.",
     inputSchema: {},
@@ -147,7 +147,7 @@ server.registerTool(
   "list_my_pending",
   {
     title: "List my pending items",
-    description: "Items you have filed that Kevin hasn't answered yet. Check before filing to avoid duplicates.",
+    description: "Items you have filed that the user hasn't answered yet. Check before filing to avoid duplicates.",
     inputSchema: {},
   },
   async () => ok(desk.pending().filter((i) => i.lead === lead).map(view)),
@@ -256,7 +256,7 @@ if (projectId) {
     "set_project_status",
     {
       title: "Set the project status",
-      description: "planning → running → needs_you (final review filed) → done. stopped is for Kevin.",
+      description: "planning → running → needs_you (final review filed) → done. stopped is for the user.",
       inputSchema: { status: z.enum(PROJECT_STATUSES.filter((s) => s !== "stopped") as ["planning", "running", "needs_you", "done"]) },
     },
     async ({ status }) =>

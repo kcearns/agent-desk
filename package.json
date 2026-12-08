@@ -2,6 +2,11 @@
   "name": "agent-desk",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kcearns/agent-desk.git"
+  },
   "type": "module",
   "description": "One prioritized queue for everything your agents need you to decide or review.",
   "engines": {
