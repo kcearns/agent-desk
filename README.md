@@ -9,6 +9,13 @@ before the manager merges it. You follow along on a **project board**, and anyth
 lands in one **queue**: decisions, and the final review with screenshots and a demo video. You clear
 the queue from the keyboard, from any machine on your network.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-dark.png">
+  <img alt="A project page: the manager's live status, its sub-agents and recent actions, stats, and the task board" src="docs/images/project-light.png">
+</picture>
+
+<sub>Screenshots use made-up demo data.</sub>
+
 ```
  you ── New project ──▶ manager (Claude Opus) ── plans tasks ──▶ board
                             │      ▲
@@ -73,6 +80,11 @@ a menu.
   dashboard shows tokens, not dollars.
 - **Live and recent:** what's running right now, and recent activity across projects.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="The dashboard: worker spend, tiles for what's waiting and what's running, and spend per day" src="docs/images/dashboard-light.png">
+</picture>
+
 **Projects.** The Projects page shows a card per project with its progress and cost. "+ New project" takes a title, a description, and optionally an existing repo. With
 no repo you get a new folder in `~/repos/desk-projects/`; with one, the work happens on a
 `project/<id>-…` branch of it. A project's page shows:
@@ -87,6 +99,11 @@ no repo you get a new folder in `~/repos/desk-projects/`; with one, the work hap
 - This project's items on your queue, and the activity log.
 - Stop, and Restart manager. Managers exit by themselves when a project is done; restart one to ask
   for follow-ups.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark.png">
+  <img alt="A task window: the brief, verify steps, the worker run with its report, review and changes, and the activity" src="docs/images/task-light.png">
+</picture>
 
 **Queue.** Everything waiting on you, most urgent first. Answers go straight to the manager that asked.
 
@@ -103,6 +120,19 @@ no repo you get a new folder in `~/repos/desk-projects/`; with one, the work hap
 | `?` | help |
 
 Agent-written summaries and briefs are rendered as markdown: paragraphs, lists, bold, `code` and links.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
+  <img alt="The queue with a final review selected: the summary, the agent's recommendation, a link to the branch, and a screenshot" src="docs/images/review-light.png">
+</picture>
+
+On a phone:
+
+<p>
+  <img alt="The dashboard on a phone" src="docs/images/dashboard-mobile.png" width="260">
+  &nbsp;
+  <img alt="A project page on a phone" src="docs/images/project-mobile.png" width="260">
+</p>
 
 **Watching or taking over.** Every agent is a terminal in hc: `hc ls`, `hc attach pm-3` for the manager
 (Ctrl+\ detaches), `hc attach t2-build-the-ui-1a2b` for a worker.
